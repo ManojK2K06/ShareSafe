@@ -199,6 +199,25 @@ def make_handler(state):
                     if not isinstance(question,str) or not 1<=len(question)<=1000:raise ValueError('Enter a question of 1 to 1000 characters')
                     chunks=result['graph'].retrieve(question)
                     evidence=LocalModel(result['policy'].model).answer(question,chunks) if body.get('use_model') is True else [{'source':c['id'],'quote':c['text']} for c in chunks]
+                    # Resolve model-selected quotes back to exact positions in the
+                    # original document. The model never supplies its own location.
+                    by_id={c['id']:c for c in chunks};located=[];seen=set()
+                    for item in evidence:
+                        chunk=by_id.get(item.get('source')) if isinstance(item,dict) else None
+                        quote=item.get('quote') if isinstance(item,dict) else None
+                        if chunk is None or not isinstance(quote,str) or not quote:continue
+                        local=chunk['text'].find(quote)
+                        if local<0:continue
+                        start=chunk['start']+local;end=start+len(quote)
+                        key=(item['source'],start,end)
+                        if key in seen:continue
+                        seen.add(key)
+                        location={'source':item['source'],'quote':quote,'start':start,'end':end,
+                            'line':result['text'].count('\n',0,start)+1}
+                        page=next((p['page'] for p in asset.get('pages',[]) if p['start']<=start<p['end']),None)
+                        if page is not None:location['page']=page
+                        located.append(location)
+                    evidence=located
                     return self.reply({'evidence':evidence,'abstained':not evidence})
                 clean,report=sanitize(result,body.get('decisions'),body.get('acknowledged') is True)
                 if body.get('optimize') is True:clean=optimize_prompt(clean)

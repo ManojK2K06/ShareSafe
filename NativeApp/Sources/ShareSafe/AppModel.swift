@@ -148,7 +148,25 @@ import ServiceManagement
         let panel = NSSavePanel(); panel.nameFieldStringValue = name
         guard panel.runModal() == .OK, let url = panel.url else { return }; try data.write(to: url, options: .atomic)
     }
-    func query() async { await perform { self.evidence = pretty(try await self.call("/v1/query", ["session_id":self.session ?? "", "question": self.question, "use_model":self.useModel])) } }
+    func query() async {
+        await perform {
+            guard self.session != nil else { throw ShareSafeError.message("Analyze a document before retrieving evidence.") }
+            guard !self.question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw ShareSafeError.message("Ask a question about the source first.") }
+            let response=try await self.call("/v1/query", ["session_id":self.session ?? "", "question": self.question, "use_model":self.useModel])
+            let items=response["evidence"] as? [JSON] ?? []
+            guard !items.isEmpty else { self.evidence="No matching passage was found in the source."; return }
+            self.evidence=items.map { item in
+                let source=item["source"] as? String ?? "Source"
+                let line=item["line"] as? Int ?? 0
+                let page=item["page"] as? Int
+                let start=item["start"] as? Int ?? 0
+                let end=item["end"] as? Int ?? 0
+                let quote=item["quote"] as? String ?? ""
+                let pageLabel=page.map { " · PDF page \($0)" } ?? ""
+                return "\(source)\(pageLabel) · line \(line) · characters \(start)–\(end)\n\(quote)"
+            }.joined(separator:"\n\n")
+        }
+    }
     func chooseProject() { let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; guard panel.runModal() == .OK, let url = panel.url else { return }; source = url.path }
     func prepareProject() async {
         await perform {

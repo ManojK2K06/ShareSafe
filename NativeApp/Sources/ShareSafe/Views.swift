@@ -30,7 +30,7 @@ import AppKit
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
-                Text("See where each suggestion came from. Ask a question to retrieve matching text from your source.").font(.caption).foregroundStyle(SSPalette.brown)
+                Text("See where each suggestion came from. Ask a question to retrieve exact source passages and their locations.").font(.caption).foregroundStyle(SSPalette.brown)
                 let graph = model.result["graph"] as? JSON ?? [:]
                 let nodes = graph["nodes"] as? [JSON] ?? []
                 let edges = graph["edges"] as? [JSON] ?? []
@@ -41,8 +41,9 @@ import AppKit
                 Button { model.openKnowledgeBase() } label:{Label("Open knowledge base",systemImage:"circle.hexagongrid")}.ssPrimary()
                 Text("Explore the radial graph in its own window. Expand branches, drag nodes, zoom and inspect the evidence behind each link.").font(.callout)
                 DisclosureGroup("Technical graph details") { Text(pretty(graph)).font(.system(.caption,design:.monospaced)).textSelection(.enabled) }
-                HStack { TextField("Ask about your source",text:$model.question); Button("Retrieve evidence") { Task { await model.query() } } }
-                Text(model.evidence).font(.system(.caption,design:.monospaced)).textSelection(.enabled)
+                HStack { TextField("Ask about your source",text:$model.question); Button("Retrieve evidence") { Task { await model.query() } }.disabled(model.session == nil) }
+                Text(model.useModel ? "Local AI will select the exact passages that answer your question; ShareSafe verifies every quote and calculates its location from the source." : "Local AI is off. ShareSafe will show matching source passages directly. Turn on local AI before analysis to use model-assisted evidence retrieval.").font(.caption)
+                Text(model.evidence.isEmpty ? "Evidence will appear here with a source chunk, line number and exact quote." : model.evidence).font(.system(.caption,design:.monospaced)).textSelection(.enabled)
             }.padding()
         }
     }

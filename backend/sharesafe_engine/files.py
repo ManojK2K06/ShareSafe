@@ -16,7 +16,7 @@ Image.MAX_IMAGE_PIXELS=16_000_000
 
 def ingest(name,data,ocr=True):
     if not isinstance(data,bytes) or not data or len(data)>MAX_BYTES:raise ValueError('Upload a nonempty file smaller than 12 MiB')
-    ext=Path(name).suffix.lower();warnings=[];words=[];image=None
+    ext=Path(name).suffix.lower();warnings=[];words=[];image=None;pages=[]
     if ext in {'.txt','.md','.csv','.json'}:
         try:text=data.decode('utf-8-sig')
         except UnicodeDecodeError:raise ValueError('Text files must use UTF-8')
@@ -43,8 +43,13 @@ def ingest(name,data,ocr=True):
         with pymupdf.open(stream=data,filetype='pdf') as doc:
             if doc.is_encrypted:raise ValueError('Encrypted PDFs are not supported')
             if len(doc)>100:raise ValueError('PDF exceeds 100 pages')
-            text='\n\n'.join(p.get_text() for p in doc)
-            if any(not p.get_text().strip() for p in doc):warnings.append('At least one PDF page has no extractable text. A text-only export discards these pages and all images. Review completeness.')
+            page_text=[p.get_text() for p in doc]
+            text='\n\n'.join(page_text)
+            offset=0
+            for number,content in enumerate(page_text,1):
+                pages.append({'page':number,'start':offset,'end':offset+len(content)})
+                offset+=len(content)+2
+            if any(not p.strip() for p in page_text):warnings.append('At least one PDF page has no extractable text. A text-only export discards these pages and all images. Review completeness.')
         kind='document';warnings.append('PDF export is a new text-only PDF. Images, annotations, attachments and original layout are discarded rather than retained unscanned.')
     elif ext in {'.png','.jpg','.jpeg','.webp'}:
         image=ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert('RGB')
@@ -55,7 +60,7 @@ def ingest(name,data,ocr=True):
     else:raise ValueError('Supported formats: TXT, MD, CSV, JSON, DOCX, PDF, PNG, JPEG and WEBP')
     if len(text)>MAX_TEXT:raise ValueError('Extracted text exceeds 200,000 characters')
     if not text.strip() and kind!='image':raise ValueError('No text could be extracted; file export is disabled')
-    return {'text':text,'kind':kind,'warnings':warnings,'words':words,'image':image,'name':Path(name).name}
+    return {'text':text,'kind':kind,'warnings':warnings,'words':words,'image':image,'name':Path(name).name,'pages':pages}
 
 def boxes_for_findings(findings,words):
     boxes=[]
