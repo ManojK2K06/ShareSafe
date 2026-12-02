@@ -93,13 +93,17 @@ import ServiceManagement
     func useQuickGlossary() async { await perform { let policy = try self.policy(); _ = try await self.call("/v1/inline/policy", ["replacements":policy["replacements"] ?? [:],"confidential_terms":policy["confidential_terms"] ?? [],"allow_terms":policy["allow_terms"] ?? []]); self.notice = "This glossary now applies to browser and app quick reviews until the service restarts." } }
     func pasteClipboard() { clear(); text = NSPasteboard.general.string(forType: .string) ?? ""; selection = "Review" }
     func policy() throws -> JSON { ["actions": actions, "use_model": useModel, "model": model, "replacements": try object(glossary), "confidential_terms": confidential.components(separatedBy: .newlines).filter { !$0.isEmpty }, "allow_terms": allowed.components(separatedBy: .newlines).filter { !$0.isEmpty }] }
-    func analyze() async {
+    func analyze(rulesOnly: Bool = false) async {
         await perform {
             let generation = self.revision
-            var body = self.upload ?? ["text": self.text]; body["policy"] = try self.policy()
+            var body = self.upload ?? ["text": self.text]
+            var reviewPolicy = try self.policy()
+            if rulesOnly { reviewPolicy["use_model"] = false }
+            body["policy"] = reviewPolicy
             let response = try await self.call("/v1/analyze", body)
             guard generation == self.revision else { _ = try? await self.call("/v1/forget", ["session_id": response["session_id"] ?? ""]); return }
-            self.result = response; self.decisions = [:]; self.prepared = ""; self.notice = "Review each finding before exporting."
+            self.result = response; self.decisions = [:]; self.prepared = ""
+            self.notice = rulesOnly ? "Rules-only review complete. Local AI was skipped for this review." : "Review each finding before exporting."
         }
     }
     func importFile() async {

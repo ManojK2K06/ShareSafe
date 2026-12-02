@@ -84,7 +84,13 @@ import AppKit
                 }
                 if model.session != nil {
                     SSCard("Suggested changes",subtitle:"\(model.findings.count) supported finding(s). Read each suggestion and choose what to change.") {
-                        if blocked { Label("Saving is paused. A blocking rule or failed model review needs attention.",systemImage:"exclamationmark.circle").font(.callout) }
+                        if blocked {
+                            Label("Saving is paused. A blocking rule or failed model review needs attention.",systemImage:"exclamationmark.circle").font(.callout)
+                            if model.result["model_status"] as? String == "failed" {
+                                Text("The local model could not be reached. You can rerun this document with privacy rules only; that will allow you to inspect the findings and create a safe preview.").font(.caption)
+                                Button { Task { await model.analyze(rulesOnly:true) } } label:{Label("Continue with privacy rules only",systemImage:"arrow.clockwise")}.ssPrimary()
+                            }
+                        }
                         ForEach(model.result["warnings"] as? [String] ?? [],id:\.self) { Text($0).font(.caption) }
                         TabView {
                             ReviewFindingsView(model:model).tabItem { Text("Suggested changes") }
