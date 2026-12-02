@@ -73,6 +73,12 @@ import AppKit
                         Spacer()
                         Button("Edit privacy rules") { model.selection="Environments" }
                     }
+                    Toggle("Use local AI for this review and knowledge graph",isOn:$model.useModel)
+                        .toggleStyle(.switch)
+                    Text(model.useModel
+                         ? "Your installed local model will review for context and add source-backed entities and relationships to the graph. It runs on this device."
+                         : "Off: ShareSafe uses its local privacy rules and source-based graph. Turn this on to add local AI analysis and graph relationships.")
+                        .font(.caption)
                     TextEditor(text:$model.text).font(.body).frame(height:145).ssInput().accessibilityLabel("Source input")
                     Button { Task { await model.analyze() } } label:{Label("Check for sensitive information",systemImage:"checkmark.shield")}.ssPrimary().disabled(model.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }

@@ -35,6 +35,9 @@ import AppKit
                 let nodes = graph["nodes"] as? [JSON] ?? []
                 let edges = graph["edges"] as? [JSON] ?? []
                 Text("\(nodes.count) entities · \(edges.count) recorded relationships").font(.headline)
+                let modelStatus=model.result["model_status"] as? String ?? "disabled"
+                Label(modelStatus == "completed" ? "Local AI review and graph enrichment completed" : "Local AI graph enrichment is off",systemImage:modelStatus == "completed" ? "checkmark.circle" : "cpu")
+                    .font(.caption)
                 Button { model.openKnowledgeBase() } label:{Label("Open knowledge base",systemImage:"circle.hexagongrid")}.ssPrimary()
                 Text("Explore the radial graph in its own window. Expand branches, drag nodes, zoom and inspect the evidence behind each link.").font(.callout)
                 DisclosureGroup("Technical graph details") { Text(pretty(graph)).font(.system(.caption,design:.monospaced)).textSelection(.enabled) }

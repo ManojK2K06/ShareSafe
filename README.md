@@ -33,6 +33,8 @@ The complete product specification is [docs/MVP.md](docs/MVP.md). Read [docs/SEC
 
 Use macOS 14 or later, Xcode command line tools and Python 3.11 or later. Use a supported Xcode release with the Safari extension tools for Safari packaging. Clone the ShareSafe repository onto the Mac, or copy this whole `ShareSafe` folder, then open Terminal at its root:
 
+You can also double-click **Start-ShareSafe.command**. It builds the app on first launch and opens the existing app on later launches. To rebuild after source changes, run the build command below. If Apple reports an unaccepted Xcode license, review and accept it in Terminal with `sudo xcodebuild -license` first. The first build requires access to Python's package index for dependency downloads.
+
 ```bash
 bash scripts/build-macos.sh
 open build/ShareSafe.app

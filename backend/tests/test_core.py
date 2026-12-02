@@ -122,5 +122,27 @@ class ModelValidationTests(unittest.TestCase):
         model=LocalModel()
         with patch.object(model,'complete',return_value={'findings':None}):
             with self.assertRaises(ValueError):model.detect('Some text')
+    def test_graph_entities_and_edges_require_exact_source_evidence(self):
+        model=LocalModel()
+        answers=[
+            {'entities':[{'quote':'Project Falcon','category':'project'},{'quote':'ABC Bank','category':'organization'},{'quote':'Invented Corp','category':'organization'}],
+             'relations':[{'source':'Project Falcon','target':'ABC Bank','type':'supports','evidence':'Project Falcon supports ABC Bank.'},
+                          {'source':'Project Falcon','target':'Invented Corp','type':'owns','evidence':'Project Falcon owns Invented Corp.'}]}
+        ]
+        with patch.object(model,'complete',side_effect=answers):
+            entities,edges,rejected=model.extract_graph('Project Falcon supports ABC Bank.')
+        self.assertEqual(len(entities),2)
+        self.assertEqual(len(edges),1)
+        self.assertEqual(rejected,2)
+        graph=GraphIndex('Project Falcon supports ABC Bank.',model_entities=entities,model_edges=edges)
+        self.assertTrue(any(edge['type']=='supports' for edge in graph.edges))
+    def test_enabled_model_enriches_analysis_graph(self):
+        text='Project Falcon supports ABC Bank.'
+        entities=[{'start':0,'end':14,'category':'project'},{'start':24,'end':33,'category':'organization'}]
+        edges=[{'source':'Project Falcon','target':'ABC Bank','type':'supports','evidence':'S1'}]
+        with patch.object(LocalModel,'detect',return_value=([],0)), patch.object(LocalModel,'extract_graph',return_value=(entities,edges,0)):
+            result=analyze(text,{'use_model':True})
+        self.assertEqual(result['model_status'],'completed')
+        self.assertTrue(any(edge['type']=='supports' for edge in result['graph'].edges))
 
 if __name__=='__main__':unittest.main()

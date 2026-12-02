@@ -1,0 +1,18 @@
+SHARESAFE DEMO DOCUMENT — FICTIONAL TEST DATA
+
+This document is fictional and contains no real customer, employee, or company information.
+
+Project Cedar is confidential. It is an internal pilot for the fictional Northstar Bank. Project Cedar tests a document review workflow for branch staff.
+
+Mira Sen leads Project Cedar. The pilot team meets at the fictional Northstar Lab on 14 January 2027.
+
+Project Cedar is also known as Green in the internal planning notes. Green will provide a draft workflow to Northstar Bank.
+
+The public training session is planned for 20 January 2027. It will use sample records only and will not use production data.
+
+TEST EXPECTATIONS
+- With local AI on, the graph should include Project Cedar, Northstar Bank, Mira Sen, Northstar Lab, and Green.
+- The graph may include only relationships supported by sentences in this document.
+- Project Cedar and Green are explicit aliases, so the graph should connect them.
+- Project Cedar is described as internal, so review should surface it as a confidentiality risk.
+- There are no real contact details, account numbers, credentials, or customer records in this file.
