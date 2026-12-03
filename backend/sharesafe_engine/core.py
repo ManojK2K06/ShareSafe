@@ -138,15 +138,30 @@ EXPLICIT_CLASSIFICATION = re.compile(
     r"(?:strictly\s+)?(?:confidential|restricted|classified|private|sensitive)\b"
     r"|\b(?:a|the) confidential (?:note|\w+ note)\b", re.I)
 QUESTION_WORDS = set("""
-    a an and any are as at be been being by can could did do does document evidence exact
+    a an and any are as at be been being by can considered could did do does document evidence exact
     explicitly file find for from give how i in information is it its labeled labelled marked
-    me mention mentioned mentions of on or passage place please project quote reason record
+    flagged identify indicate indicates marked material me mention mentioned mentions of on or page
+    passage place please point project quote reason record referred regard regarding
     say saying says section show source specifically state stated states tell text that the their these
     they this to us was were what when where which who why with would you detail details
 """.split())
 
 def subject_words(text):
     return set(re.findall(r"\w+(?:[-']\w+)*", text.casefold())) - QUESTION_WORDS
+
+def evidence_sentences(text):
+    # Preserve soft wraps within PDF sentences. Blank lines separate paragraphs
+    # and PDF pages. Bound the model input even for unpunctuated text.
+    start = 0
+    for boundary in re.finditer(r"(?<=[.!?])\s+|\n[ \t\r]*\n\s*|\Z", text):
+        sentence = text[start:boundary.start()]
+        if len(sentence) <= 1200:
+            if sentence:
+                yield start, sentence
+        else:
+            for part in chunk_text(sentence, 1200):
+                yield start + part["start"], part["text"]
+        start = boundary.end()
 
 class GraphIndex:
     """Entity graph, extractive community reports and lexical graph retrieval.
@@ -156,6 +171,7 @@ class GraphIndex:
     """
     def __init__(self,text,findings=(),model_entities=(),model_edges=()):
         self.text=text;self.chunks=chunk_text(text);self.nodes={};self.edges=[];self.adj=defaultdict(set)
+        self.chunk_starts = [c['start'] for c in self.chunks]
         mentions=[]
         entity_patterns=[r"\bProject\s+[A-Z][A-Za-z0-9_-]+",r"\b[A-Z][A-Za-z0-9&.-]*(?:\s+[A-Z][A-Za-z0-9&.-]*){0,2}\s+(?:Bank|Ltd|Limited|Corp|Corporation)\b"]
         for pat in entity_patterns:
@@ -229,6 +245,9 @@ class GraphIndex:
     def confidential_findings(self):
         return [Finding(m["start"],m["end"],"CONFIDENTIAL","Confidential project or explicitly evidenced alias across sections","graph",sorted(set(n["seed_sources"]+[m["source"]])))
                 for n in self.nodes.values() if n["sensitive"] for m in n["mentions"]]
+    def source_at(self, offset):
+        return self.chunks[bisect_right(self.chunk_starts, offset) - 1]["id"]
+
     def classification_passages(self, query, k):
         subject = subject_words(CLASSIFICATION.sub(" ", query))
         # Follow only explicit alias edges. Co-occurrence alone cannot establish
@@ -245,49 +264,49 @@ class GraphIndex:
                 names.add(name)
                 pending.append(name)
         alias_terms = [subject_words(name) for name in names if subject_words(name)]
-        starts = [c["start"] for c in self.chunks]
         ranked = []
-        # Preserve single newlines inside PDF sentences and split at blank
-        # lines (including page breaks). Keep offsets in the original text.
-        boundaries = re.finditer(r"(?<=[.!?])\s+|\n[ \t\r]*\n\s*|\Z", self.text)
-        start = 0
         previous = ""
         previous_start = 0
-        for boundary in boundaries:
-            passage = self.text[start:boundary.start()]
+        for start, passage in evidence_sentences(self.text):
             if CLASSIFICATION.search(passage):
                 words = subject_words(passage)
                 offset = start
                 if (subject and not subject <= words and previous and
+                        self.text[previous_start + len(previous):start].count("\n") < 2 and
                         re.match(r"(?:it|this|these|that|they)\b", passage, re.I)):
                     words |= subject_words(previous)
                     offset = previous_start
                 direct = subject <= words
                 if direct or any(terms <= words for terms in alias_terms):
-                    quote = self.text[offset:boundary.start()]
+                    quote = self.text[offset:start + len(passage)]
                     # A sentence describing the restriction precedes standalone labels.
                     descriptive = len(quote.split()) >= 6 and not quote.isupper()
                     explicit = bool(EXPLICIT_CLASSIFICATION.search(quote))
                     ranked.append(((direct, explicit, descriptive), offset, quote))
             previous, previous_start = passage, start
-            if boundary.group().count("\n") > 1:
-                previous = ""
-            start = boundary.end()
         ranked.sort(key=lambda row: row[0], reverse=True)
         results = []
         occurrences = Counter()
         for _, offset, quote in ranked[:k]:
-            source = self.chunks[bisect_right(starts, offset) - 1]["id"]
+            source = self.source_at(offset)
             occurrences[source] += 1
             # The model selects a unique passage even when two begin in the same chunk.
             ref = source if occurrences[source] == 1 else f"{source}.{occurrences[source]}"
-            results.append({"id": ref, "source": source, "text": quote,
+            results.append({"id": ref, "text": quote,
                             "start": offset, "end": offset + len(quote)})
         return results
 
-    def retrieve(self,query,k=10):
+    def retrieve(self,query,k=10,*,model_search=False):
         if CLASSIFICATION.search(query):
-            return self.classification_passages(query, k)
+            passages = self.classification_passages(query, k)
+            if passages or not model_search:
+                return passages
+            # A question can describe a restriction in different words from
+            # the source. Give the model related context to judge in that case.
+            terms = subject_words(CLASSIFICATION.sub(" ", query))
+            related = [(len(terms & subject_words(c["text"])), c) for c in self.chunks]
+            related.sort(key=lambda pair: pair[0], reverse=True)
+            return [c for matches, c in related[:k] if matches]
         q=Counter(re.findall(r"\w+",query.lower()));scores={};seed_nodes=set()
         for key,n in self.nodes.items():
             if key in query.lower() or set(re.findall(r"\w+",key)) & set(q):seed_nodes.add(key)
@@ -383,7 +402,7 @@ class LocalModel:
             original = lookup[source]
             if quote not in original:
                 # PDF extraction inserts line breaks that a model may render as spaces.
-                # Recover only a contiguous match and always return the original bytes of text.
+                # Recover only a contiguous match and always return the original wording.
                 pattern = r"\s+".join(re.escape(word) for word in quote.split())
                 match = re.search(pattern, original)
                 if not match:

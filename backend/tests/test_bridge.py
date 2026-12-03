@@ -82,6 +82,27 @@ class BridgeTests(unittest.TestCase):
         start=review['text'].index(quote)
         self.assertEqual(result['evidence'],[{'source':'S1','quote':quote,'page':2,
             'line':review['text'][:start].count('\n')+1,'start':start,'end':start+len(quote)}])
+    def test_dossier_confidentiality_queries(self):
+        path = Path(__file__).resolve().parents[2] / 'Orison_Basin_Complex_Alias_Confidential_Test_Dossier.pdf'
+        status, review, _ = self.request('/v1/analyze', {
+            'name': path.name, 'file': base64.b64encode(path.read_bytes()).decode()})
+        self.assertEqual(status, 200)
+        for subject, page, wording in [('BS-17', 9, 'A confidential equipment note'),
+                                      ('ENV-044', 10, 'CONFIDENTIAL: the mock rehearsal')]:
+            with self.subTest(subject=subject):
+                status, result, _ = self.request('/v1/query', {'session_id': review['session_id'],
+                    'question': f'Where is {subject} marked confidential?'})
+                self.assertEqual(status, 200)
+                first = result['evidence'][0]
+                self.assertEqual(first['page'], page)
+                self.assertTrue(first['quote'].startswith(wording))
+                self.assertIn(subject, first['quote'])
+                self.assertEqual(review['text'][first['start']:first['end']], first['quote'])
+        result = self.request('/v1/query', {'session_id': review['session_id'],
+            'question': 'Where is Project Unicorn marked confidential?'})[1]
+        self.assertTrue(result['abstained'])
+        self.assertEqual(result['evidence'], [])
+
     def test_native_image_review_gate_and_pixels(self):
         image=Image.new('RGB',(60,40),'white');buffer=io.BytesIO();image.save(buffer,format='PNG')
         status,r,_=self.request('/v1/analyze',{'name':'input.png','file':base64.b64encode(buffer.getvalue()).decode()});self.assertEqual(status,200)

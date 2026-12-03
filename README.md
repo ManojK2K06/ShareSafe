@@ -19,7 +19,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -P
 
 Read the complete [Windows end-to-end architecture](docs/WINDOWS_ARCHITECTURE.md) and [Windows build/acceptance guide](docs/WINDOWS_ACCEPTANCE.md). The executable requires the local engine venv in this source build; the optional self-contained packaging path is provided but was not built here. Desktop overlays depend on app accessibility and do not intercept every Send. Saved privacy environments are distinct from actual execution sandboxes.
 
-The restricted Windows engine suite recorded **152 passes and one skip**, including PDF evidence location checks. The Windows desktop run verified model-failure recovery, a redacted preview and cited evidence from the 28-page Orison Basin test PDF. The shell's native transport self-test could not connect under the managed host's loopback restrictions.
+The restricted Windows engine suite recorded **156 passes and one skip**. In the 28-page Orison Basin dossier, asking “Where is BS-17 marked confidential?” returns the equipment note on PDF page 9. Asking the same question about ENV-044 returns the handover restriction on page 10. The suite checks the quoted text against the original document offsets. The Windows desktop run also verified model-failure recovery and a redacted preview. The managed host blocked loopback access for live Ollama verification.
 
 ## macOS application
 

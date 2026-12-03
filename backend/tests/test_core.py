@@ -89,6 +89,18 @@ class GraphTests(unittest.TestCase):
         ids={c['id'] for c in g.chunks};self.assertTrue(all(e['evidence'] in ids for e in g.edges))
     def test_unknown_query_abstains(self):
         self.assertEqual(GraphIndex('A public schedule.').retrieve('quantum whales'),[])
+    def test_alias_question_finds_classification_under_original_name(self):
+        text = ('Project Falcon is also called Aurora.\n' + 'Public filler.\n' * 100
+                + 'Project Falcon is confidential.')
+        passages = GraphIndex(text).retrieve('Where is Aurora marked confidential?')
+        self.assertEqual([p['text'] for p in passages], ['Project Falcon is confidential.'])
+        self.assertEqual(passages[0]['start'], text.rindex('Project Falcon'))
+    def test_model_can_inspect_implicit_restrictions(self):
+        text = 'Send the Falcon ledger only to Sela. She alone has release authority.'
+        graph = GraphIndex(text)
+        question = 'Why is the Falcon ledger confidential?'
+        self.assertEqual(graph.retrieve(question), [])
+        self.assertEqual([c['text'] for c in graph.retrieve(question, model_search=True)], [text])
     def test_chunks_preserve_every_character(self):
         text='abc\n'*900;chunks=chunk_text(text);self.assertEqual(''.join(c['text'] for c in chunks),text)
     def test_components_deterministic(self):
@@ -118,6 +130,13 @@ class ModelValidationTests(unittest.TestCase):
     def test_answer_valid_quote(self):
         model=LocalModel()
         with patch.object(model,'complete',return_value={'evidence':[{'source':'S1','quote':'Alice'}]}):self.assertEqual(model.answer('Who?',[{'id':'S1','text':'Alice'}])[0]['quote'],'Alice')
+    def test_answer_restores_pdf_wrapping_in_verified_quote(self):
+        quote = 'The spare seal batch\nis confidential.'
+        with patch.object(LocalModel, 'complete', return_value={'evidence': [
+                {'source': 'S2', 'quote': quote.replace('\n', ' ')},
+                {'source': 'S2', 'quote': 'The entire seal batch is confidential.'}]}):
+            self.assertEqual(LocalModel().answer('Is the batch confidential?', [{'id': 'S2', 'text': quote}]),
+                             [{'source': 'S2', 'quote': quote}])
     def test_invalid_model_schema(self):
         model=LocalModel()
         with patch.object(model,'complete',return_value={'findings':None}):

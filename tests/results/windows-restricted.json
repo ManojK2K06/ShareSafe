@@ -1,8 +1,8 @@
 {
-  "utc": "2026-12-03T12:58:49.059180+00:00",
+  "utc": "2026-12-03T13:42:02.517619+00:00",
   "scope": "Portable engine, in-memory HTTP handlers (NO TCP claim), Windows parent lifecycle, workspace argument and export checks; NO actual Docker claim",
-  "tests_run": 153,
-  "passed": 152,
+  "tests_run": 157,
+  "passed": 156,
   "skipped": 1,
   "failures": 0,
   "errors": 0,
@@ -68,6 +68,10 @@
       "status": "passed"
     },
     {
+      "name": "test_core.GraphTests.test_alias_question_finds_classification_under_original_name",
+      "status": "passed"
+    },
+    {
       "name": "test_core.GraphTests.test_chunks_preserve_every_character",
       "status": "passed"
     },
@@ -92,6 +96,10 @@
       "status": "passed"
     },
     {
+      "name": "test_core.GraphTests.test_model_can_inspect_implicit_restrictions",
+      "status": "passed"
+    },
+    {
       "name": "test_core.GraphTests.test_public_project_not_confidential",
       "status": "passed"
     },
@@ -105,6 +113,10 @@
     },
     {
       "name": "test_core.ModelValidationTests.test_answer_invented_quote_rejected",
+      "status": "passed"
+    },
+    {
+      "name": "test_core.ModelValidationTests.test_answer_restores_pdf_wrapping_in_verified_quote",
       "status": "passed"
     },
     {
@@ -518,6 +530,10 @@
     },
     {
       "name": "__main__.HandlerTests.test_clean_export_and_audit_no_raw_text",
+      "status": "passed"
+    },
+    {
+      "name": "__main__.HandlerTests.test_dossier_confidentiality_queries",
       "status": "passed"
     },
     {
