@@ -8,8 +8,13 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
+$framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+$compiler = Join-Path $framework 'csc.exe'
+if (-not (Test-Path -LiteralPath $compiler)) { throw '.NET Framework 4.8 and the Windows C# compiler are required.' }
 $venvPython = Join-Path $repo '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $venvPython)) {
+    & $Python -c 'import sys; sys.exit(sys.version_info < (3,11))'
+    if ($LASTEXITCODE -ne 0) { throw 'Python 3.11+ is required to create the engine environment.' }
     $venvArgs = @('-m', 'venv')
     if ($UseRuntimePackages) { $venvArgs += '--system-site-packages' }
     if ($SkipDependencies) { $venvArgs += '--without-pip' }
@@ -25,11 +30,8 @@ if (-not $SkipDependencies) {
     & $venvPython -m pip install -r (Join-Path $repo 'backend\requirements.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed. Supply offline dependencies or restore package access.' }
 }
-& $venvPython -c 'import sys,PIL,docx,pymupdf; assert sys.version_info >= (3,11); print("Engine dependencies available")'
+& $venvPython -c 'import sys,PIL,docx,pymupdf; sys.exit(sys.version_info < (3,11))'
 if ($LASTEXITCODE -ne 0) { throw 'Engine dependencies are incomplete.' }
-$framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
-$compiler = Join-Path $framework 'csc.exe'
-if (-not (Test-Path -LiteralPath $compiler)) { throw '.NET Framework 4.8 and the Windows C# compiler are required.' }
 $destination = Join-Path $repo 'WindowsApp\bin'
 New-Item -ItemType Directory -Path $destination -Force | Out-Null
 if ($OutputName -notmatch '^ShareSafe[.A-Za-z0-9-]*\.exe$') { throw 'Use a ShareSafe executable filename without directory components.' }

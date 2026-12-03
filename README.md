@@ -6,7 +6,9 @@ The desktop interfaces now share an eggshell-white (`#F7F2E7`) and dark-brown (`
 
 The Windows port is in `WindowsApp/`. It provides a background tray application, optional launch at sign-in, advisory desktop prompt overlays using Windows UI Automation, saved privacy environments, local document/image review, DPAPI encrypted exports, and project preparation plus Docker sandbox controls. Chrome/Edge use the shared `BrowserExtension/` prompt overlay.
 
-This checkout has a compiled development executable. Quit an older running ShareSafe test instance through its tray menu, then double-click **Start-ShareSafe.cmd**. Closing the main window keeps the app running; Quit stops it. Enable desktop monitoring and explicitly list allowed executable names in the active environment before expecting app overlays.
+Double-click **Start-ShareSafe.cmd**. The launcher builds the Windows app if its executable is missing. After changing the C# source, rebuild with the command below. If a previous instance is running, quit it from the tray before reopening the launcher to apply the update. Closing the main window keeps the app running.
+
+In **Review & share**, use **Use local AI for this review and knowledge graph** to override the active environment's default. With Ollama running and the selected model installed, **Check for sensitive information** also builds source-backed graph relationships. If the model check fails, **Continue with privacy rules only** reruns the current input. Blocking privacy rules still apply. Under **Why these changes?**, enter a question and choose **Retrieve evidence** to see the source passage, line, character range and PDF page when available.
 
 For a fresh build:
 
@@ -17,7 +19,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -P
 
 Read the complete [Windows end-to-end architecture](docs/WINDOWS_ARCHITECTURE.md) and [Windows build/acceptance guide](docs/WINDOWS_ACCEPTANCE.md). The executable requires the local engine venv in this source build; the optional self-contained packaging path is provided but was not built here. Desktop overlays depend on app accessibility and do not intercept every Send. Saved privacy environments are distinct from actual execution sandboxes.
 
-Measured Windows evidence: native compilation; direct desktop review/preview/vault/background smoke checks; **149 passed, one skipped** in the restricted engine suite, with HTTP handlers exercised in memory. Real shell TCP tests were blocked by this managed host's loopback restrictions. Docker isolation, model execution, native OCR and per-app overlay acceptance remain separate checks; the Docker daemon was unavailable. Existing Mac measurements below are historical and are not substituted for Windows acceptance.
+The restricted Windows engine suite recorded **152 passes and one skip**, including PDF evidence location checks. The Windows desktop run verified model-failure recovery, a redacted preview and cited evidence from the 28-page Orison Basin test PDF. The shell's native transport self-test could not connect under the managed host's loopback restrictions.
 
 ## macOS application
 

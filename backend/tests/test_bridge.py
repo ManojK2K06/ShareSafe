@@ -65,6 +65,23 @@ class BridgeTests(unittest.TestCase):
     def test_graph_retrieves_source(self):
         r=self.analyze('Project Orion is confidential. Project Orion includes module Vega.')
         response=self.request('/v1/query',{'session_id':r['session_id'],'question':'Orion'})[1];self.assertTrue(response['evidence']);self.assertIn('Orion',response['evidence'][0]['quote'])
+    def test_pdf_model_quote_uses_source_page_line_and_offsets(self):
+        import pymupdf
+        quote='Project Cedar is confidential.'
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((72,72),'Public introduction.')
+            pdf.new_page().insert_text((72,72),quote)
+            data=base64.b64encode(pdf.tobytes()).decode()
+        status,review,_=self.request('/v1/analyze',{'name':'sample.pdf','file':data})
+        self.assertEqual(status,200)
+        with patch('sharesafe_engine.core.LocalModel.complete',return_value={'evidence':[
+                {'source':'S1','quote':quote},{'source':'S1','quote':'Invented passage'}]}):
+            status,result,_=self.request('/v1/query',{'session_id':review['session_id'],
+                'question':'Where is Cedar marked confidential?','use_model':True})
+        self.assertEqual(status,200)
+        start=review['text'].index(quote)
+        self.assertEqual(result['evidence'],[{'source':'S1','quote':quote,'page':2,
+            'line':review['text'][:start].count('\n')+1,'start':start,'end':start+len(quote)}])
     def test_native_image_review_gate_and_pixels(self):
         image=Image.new('RGB',(60,40),'white');buffer=io.BytesIO();image.save(buffer,format='PNG')
         status,r,_=self.request('/v1/analyze',{'name':'input.png','file':base64.b64encode(buffer.getvalue()).decode()});self.assertEqual(status,200)

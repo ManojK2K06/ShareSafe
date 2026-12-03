@@ -1,8 +1,8 @@
 {
-  "utc": "2026-11-16T15:57:21.809353+00:00",
+  "utc": "2026-12-03T12:58:49.059180+00:00",
   "scope": "Portable engine, in-memory HTTP handlers (NO TCP claim), Windows parent lifecycle, workspace argument and export checks; NO actual Docker claim",
-  "tests_run": 150,
-  "passed": 149,
+  "tests_run": 153,
+  "passed": 152,
   "skipped": 1,
   "failures": 0,
   "errors": 0,
@@ -109,6 +109,14 @@
     },
     {
       "name": "test_core.ModelValidationTests.test_answer_valid_quote",
+      "status": "passed"
+    },
+    {
+      "name": "test_core.ModelValidationTests.test_enabled_model_enriches_analysis_graph",
+      "status": "passed"
+    },
+    {
+      "name": "test_core.ModelValidationTests.test_graph_entities_and_edges_require_exact_source_evidence",
       "status": "passed"
     },
     {
@@ -554,6 +562,10 @@
     },
     {
       "name": "__main__.HandlerTests.test_no_remote_model_on_inline",
+      "status": "passed"
+    },
+    {
+      "name": "__main__.HandlerTests.test_pdf_model_quote_uses_source_page_line_and_offsets",
       "status": "passed"
     },
     {

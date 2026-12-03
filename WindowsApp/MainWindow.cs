@@ -16,6 +16,7 @@ namespace ShareSafe.Windows {
         readonly DataGridView findings = new DataGridView { Dock = DockStyle.Fill, AutoGenerateColumns = false, AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false, BackgroundColor = Color.White, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
         readonly CheckBox acknowledge = new CheckBox { Text = "I reviewed any retained risks", AutoSize = true };
         readonly CheckBox optimize = new CheckBox { Text = "Add grounding instructions", AutoSize = true };
+        readonly CheckBox reviewAI = new CheckBox { Text = "Use local AI for this review and knowledge graph", AutoSize = true };
         readonly ComboBox format = new WarmComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
         readonly ComboBox environments = new WarmComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
         readonly TextBox environmentName = new TextBox { Width = 180 };
@@ -82,7 +83,7 @@ namespace ShareSafe.Windows {
         }
         void InvalidateProject() { projectId = null; plan = null; projectReviewed.Checked = false; projectFiles.Items.Clear(); projectText.Clear(); projectReport.Clear(); RefreshWorkflow(); }
         void ReviewPage() {
-            var page = Page("Review"); var bar = Bar(132);
+            var page = Page("Review"); var bar = Bar(); bar.AutoSize = true; bar.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             format.Items.AddRange(new object[] { "txt", "docx", "pdf" }); format.SelectedIndex = 0;
             bar.Controls.AddRange(new Control[] {
                 ActionButton("Choose a file", Import), ActionButton("Paste text", delegate { source.Text = Clipboard.ContainsText() ? Clipboard.GetText() : ""; return Task.FromResult(0); }),
@@ -93,16 +94,25 @@ namespace ShareSafe.Windows {
             foreach (var column in new[] { "Category", "Action", "Value", "Reason" }) findings.Columns.Add(new DataGridViewTextBoxColumn { Name = column, HeaderText = column, ReadOnly = true });
             findings.Columns["Category"].HeaderText = "Information type"; findings.Columns["Action"].HeaderText = "Suggested change"; findings.Columns["Value"].HeaderText = "Found in your content"; findings.Columns["Reason"].HeaderText = "Why it was flagged";
             findings.Columns.Insert(0, new DataGridViewCheckBoxColumn { Name = "Apply", HeaderText = "Change", FillWeight = 40 });
+            var options = Bar(); options.AutoSize = true; options.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            options.Controls.Add(reviewAI);
+            reviewAI.CheckedChanged += delegate { InvalidateReview(); };
+            options.Controls.Add(ActionButton("Continue with privacy rules only", async delegate {
+                reviewAI.Checked = false;
+                await Analyze();
+            }));
             var editors = Split(Appearance.Section("Your content", "Paste a prompt or choose a document or screenshot.", source), Appearance.Section("Your safe preview", "The exact content you will save appears here after review.", prepared)); editors.SplitterDistance = 480;
             var detail = new WarmTabs { Dock = DockStyle.Fill }; var f = new TabPage("Suggested changes"); f.Controls.Add(findings); detail.TabPages.Add(f);
-            var evidenceTab = new TabPage("Why these changes?"); var qbar = Bar(); qbar.Controls.AddRange(new Control[] { question, ActionButton("Find source evidence", async delegate {
-                RequireReview(); evidence.Text = Pretty(await engine.Request("/v1/query", new { session_id = session, question = question.Text, use_model = false }));
-            }), ActionButton("Knowledge base", delegate { OpenKnowledgeBase(); return Task.FromResult(0); }) }); evidenceTab.Controls.Add(evidence); evidenceTab.Controls.Add(qbar); detail.TabPages.Add(evidenceTab);
+            question.AccessibleName = "Ask about your source"; question.MaxLength = 1000;
+            question.TextChanged += delegate { evidence.Clear(); RefreshWorkflow(); };
+            var evidenceTab = new TabPage("Why these changes?"); var qbar = Bar();
+            qbar.Controls.AddRange(new Control[] { question, ActionButton("Retrieve evidence", RetrieveEvidence), ActionButton("Knowledge base", delegate { OpenKnowledgeBase(); return Task.FromResult(0); }) });
+            evidenceTab.Controls.Add(evidence); evidenceTab.Controls.Add(qbar); detail.TabPages.Add(evidenceTab);
             var split = Split(editors, detail, Orientation.Horizontal); split.SplitterDistance = 310;
             var save = Bar(106); save.Dock = DockStyle.Bottom;
             save.Controls.AddRange(new Control[] { acknowledge, optimize }); save.SetFlowBreak(optimize, true);
             save.Controls.AddRange(new Control[] { new Label { Text = "Save as", AutoSize = true, Padding = new Padding(0, 12, 8, 0) }, format, ActionButton("Save a copy", delegate { return Export(false); }), ActionButton("Keep in encrypted vault", delegate { return Export(true); }) });
-            page.Controls.Add(split); page.Controls.Add(save); page.Controls.Add(bar);
+            page.Controls.Add(split); page.Controls.Add(save); page.Controls.Add(options); page.Controls.Add(bar);
             prepared.TextChanged += delegate { RefreshWorkflow(); };
             findings.CellFormatting += delegate(object sender, DataGridViewCellFormattingEventArgs e) { if (e.RowIndex >= 0 && (e.ColumnIndex == findings.Columns["Category"].Index || e.ColumnIndex == findings.Columns["Action"].Index)) { e.Value = Friendly(Convert.ToString(e.Value)); e.FormattingApplied = true; } };
         }
@@ -125,7 +135,9 @@ namespace ShareSafe.Windows {
         string importedPath;
         async Task Analyze() {
             InvalidateReview(); var current = generation;
-            var body = new Dictionary<string, object> { { "policy", Json.Read(policy.Text) } };
+            var reviewPolicy = Json.Read(policy.Text);
+            reviewPolicy["use_model"] = reviewAI.Checked;
+            var body = new Dictionary<string, object> { { "policy", reviewPolicy } };
             if (imported != null) {
                 body["file"] = Convert.ToBase64String(imported); body["name"] = importedName;
                 if (new[] { ".png", ".jpg", ".jpeg", ".webp" }.Contains(Path.GetExtension(importedName).ToLowerInvariant())) {
@@ -140,7 +152,27 @@ namespace ShareSafe.Windows {
                 var row = findings.Rows[findings.Rows.Add(true, Json.Str(finding, "category"), Json.Str(finding, "action"), Json.Str(finding, "value"), Json.Str(finding, "reason"))]; row.Tag = Json.Str(finding, "id");
                 if (new[] { "block", "allow" }.Contains(Json.Str(finding, "action"))) { row.Cells["Apply"].ReadOnly = true; row.Cells["Apply"].ToolTipText = "This action is controlled by the active environment's policy."; }
             }
-            evidence.Text = ReviewSummary(result); status.Text = findings.Rows.Count + " item(s) to review. Check the suggested changes, then create your safe preview.";
+            evidence.Text = ReviewSummary(result);
+            if (Json.Str(result, "model_status") == "failed")
+                status.Text = "Local AI review failed. Retry the check or continue with privacy rules only.";
+            else if (Convert.ToBoolean(result["blocked"]))
+                status.Text = "Saving is blocked by a privacy rule. Check the suggested changes.";
+            else
+                status.Text = ReviewMode(result) + " " + findings.Rows.Count + " item(s) to review.";
+        }
+        async Task RetrieveEvidence() {
+            RequireReview();
+            var query = question.Text.Trim();
+            if (query.Length == 0) throw new InvalidOperationException("Enter a question about your source.");
+            var current = generation;
+            var result = await engine.Request("/v1/query", new { session_id = session, question = query, use_model = Json.Str(analysis, "model_status") == "completed" });
+            if (current != generation || query != question.Text.Trim()) return;
+            var passages = Json.Array(result, "evidence").Cast<Dictionary<string, object>>().Select(item =>
+                Json.Str(item, "source") + (item.ContainsKey("page") ? " · PDF page " + item["page"] : "") +
+                " · line " + item["line"] + " · characters " + item["start"] + "–" + item["end"] +
+                Environment.NewLine + Json.Str(item, "quote")).ToArray();
+            evidence.Text = passages.Length == 0 ? "No matching passage was found in this source." : string.Join(Environment.NewLine + Environment.NewLine, passages);
+            status.Text = passages.Length + " source passage(s) found.";
         }
         static string Pretty(object obj) { // JSON remains complete and copyable for source/graph inspection.
             return DisplayJson(obj);

@@ -58,6 +58,8 @@ namespace ShareSafe.Windows {
                 switch (button.Name) {
                     case "Check for sensitive information": button.Enabled = (engine.Ready || previewMode) && (imported != null || source.Text.Trim().Length > 0); break;
                     case "Create safe preview": button.Enabled = hasReview && !blocked && !image; break;
+                    case "Continue with privacy rules only": button.Visible = hasReview && Json.Str(analysis, "model_status") == "failed"; break;
+                    case "Retrieve evidence": button.Enabled = hasReview && !string.IsNullOrWhiteSpace(question.Text); break;
                     case "Review image": button.Enabled = hasReview && image; break;
                     case "Knowledge base": button.Enabled = hasReview; break;
                     case "Save a copy": case "Keep in encrypted vault": button.Enabled = save; break;
@@ -120,6 +122,7 @@ namespace ShareSafe.Windows {
             if (saved.ContainsKey("replacements")) foreach (var pair in (Dictionary<string, object>)saved["replacements"]) phraseRules.Rows.Add(pair.Key, pair.Value);
             foreach (var pair in Json.Read(glossary.Text)) codeRules.Rows.Add(pair.Key, pair.Value);
             semanticReview.Checked = saved.ContainsKey("use_model") && Convert.ToBoolean(saved["use_model"]); modelName.Text = saved.ContainsKey("model") ? Json.Str(saved, "model") : "qwen2.5:3b";
+            reviewAI.Checked = semanticReview.Checked;
             environmentName.Clear(); RefreshWorkflow();
         }
         async Task SaveEnvironmentForm() {
@@ -144,8 +147,17 @@ namespace ShareSafe.Windows {
             }
             return result.ToString();
         }
+        static string ReviewMode(Dictionary<string, object> result) {
+            switch (Json.Str(result, "model_status")) {
+                case "completed": return "Local AI review and graph enrichment completed.";
+                case "failed": return "Local AI review failed.";
+                case "not_applicable": return "No text was available for local AI review.";
+                default: return "Reviewed with privacy rules only.";
+            }
+        }
         static string ReviewSummary(Dictionary<string, object> result) {
             var text = new StringBuilder("HOW YOUR REVIEW WORKS\r\n\r\n"); text.AppendLine(Json.Array(result, "findings").Length + " supported finding(s). Each suggestion is tied to the original source.");
+            text.AppendLine(ReviewMode(result));
             foreach (var warning in Json.Array(result, "warnings")) text.AppendLine("\r\nPlease note: " + warning);
             text.AppendLine("\r\nAsk a question above to retrieve the matching source evidence. Unknown private information may remain, so read the whole preview before saving."); return text.ToString();
         }

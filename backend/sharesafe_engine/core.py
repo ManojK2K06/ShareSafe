@@ -9,6 +9,7 @@ import json
 import math
 import re
 import time
+from bisect import bisect_right
 from collections import Counter, defaultdict, deque
 from dataclasses import asdict, dataclass, field
 from urllib.request import Request, build_opener, ProxyHandler
@@ -128,6 +129,25 @@ def chunk_text(text, limit=900):
 
 def canonical(name): return re.sub(r"\s+"," ",name).strip().casefold()
 
+CLASSIFICATION = re.compile(
+    r"\b(?:confidential(?:ity)?|classified|restricted|private|sensitive|secret|"
+    r"internal[ -]only|not for (?:public|external)(?: release)?|do not (?:disclose|share))\b", re.I)
+EXPLICIT_CLASSIFICATION = re.compile(
+    r"(?:^|\n)\s*(?:confidential|restricted|classified|internal only)\s*:"
+    r"|\b(?:is|are|remain|remains|marked|marked as|labelled|labeled|treated as)\s+"
+    r"(?:strictly\s+)?(?:confidential|restricted|classified|private|sensitive)\b"
+    r"|\b(?:a|the) confidential (?:note|\w+ note)\b", re.I)
+QUESTION_WORDS = set("""
+    a an and any are as at be been being by can could did do does document evidence exact
+    explicitly file find for from give how i in information is it its labeled labelled marked
+    me mention mentioned mentions of on or passage place please project quote reason record
+    say saying says section show source specifically state stated states tell text that the their these
+    they this to us was were what when where which who why with would you detail details
+""".split())
+
+def subject_words(text):
+    return set(re.findall(r"\w+(?:[-']\w+)*", text.casefold())) - QUESTION_WORDS
+
 class GraphIndex:
     """Entity graph, extractive community reports and lexical graph retrieval.
 
@@ -209,28 +229,75 @@ class GraphIndex:
     def confidential_findings(self):
         return [Finding(m["start"],m["end"],"CONFIDENTIAL","Confidential project or explicitly evidenced alias across sections","graph",sorted(set(n["seed_sources"]+[m["source"]])))
                 for n in self.nodes.values() if n["sensitive"] for m in n["mentions"]]
+    def classification_passages(self, query, k):
+        subject = subject_words(CLASSIFICATION.sub(" ", query))
+        # Follow only explicit alias edges. Co-occurrence alone cannot establish
+        # that a restriction on one subject applies to the other.
+        names = {key for key in self.nodes if subject and subject_words(key) == subject}
+        aliases = defaultdict(set)
+        for edge in self.edges:
+            if edge["type"] == "alias":
+                aliases[edge["source"]].add(edge["target"])
+                aliases[edge["target"]].add(edge["source"])
+        pending = list(names)
+        while pending:
+            for name in aliases[pending.pop()] - names:
+                names.add(name)
+                pending.append(name)
+        alias_terms = [subject_words(name) for name in names if subject_words(name)]
+        starts = [c["start"] for c in self.chunks]
+        ranked = []
+        # Preserve single newlines inside PDF sentences and split at blank
+        # lines (including page breaks). Keep offsets in the original text.
+        boundaries = re.finditer(r"(?<=[.!?])\s+|\n[ \t\r]*\n\s*|\Z", self.text)
+        start = 0
+        previous = ""
+        previous_start = 0
+        for boundary in boundaries:
+            passage = self.text[start:boundary.start()]
+            if CLASSIFICATION.search(passage):
+                words = subject_words(passage)
+                offset = start
+                if (subject and not subject <= words and previous and
+                        re.match(r"(?:it|this|these|that|they)\b", passage, re.I)):
+                    words |= subject_words(previous)
+                    offset = previous_start
+                direct = subject <= words
+                if direct or any(terms <= words for terms in alias_terms):
+                    quote = self.text[offset:boundary.start()]
+                    # A sentence describing the restriction precedes standalone labels.
+                    descriptive = len(quote.split()) >= 6 and not quote.isupper()
+                    explicit = bool(EXPLICIT_CLASSIFICATION.search(quote))
+                    ranked.append(((direct, explicit, descriptive), offset, quote))
+            previous, previous_start = passage, start
+            if boundary.group().count("\n") > 1:
+                previous = ""
+            start = boundary.end()
+        ranked.sort(key=lambda row: row[0], reverse=True)
+        results = []
+        occurrences = Counter()
+        for _, offset, quote in ranked[:k]:
+            source = self.chunks[bisect_right(starts, offset) - 1]["id"]
+            occurrences[source] += 1
+            # The model selects a unique passage even when two begin in the same chunk.
+            ref = source if occurrences[source] == 1 else f"{source}.{occurrences[source]}"
+            results.append({"id": ref, "source": source, "text": quote,
+                            "start": offset, "end": offset + len(quote)})
+        return results
+
     def retrieve(self,query,k=10):
+        if CLASSIFICATION.search(query):
+            return self.classification_passages(query, k)
         q=Counter(re.findall(r"\w+",query.lower()));scores={};seed_nodes=set()
         for key,n in self.nodes.items():
             if key in query.lower() or set(re.findall(r"\w+",key)) & set(q):seed_nodes.add(key)
         expanded=set(seed_nodes)
         for key in seed_nodes:expanded.update(self.adj[key])
-        asks_confidentiality=bool(re.search(r"\b(confidential|confidentiality|sensitive|secret|classified|private|internal only)\b",query,re.I))
-        confidentiality_sources=set()
-        if asks_confidentiality:
-            marker=re.compile(r"\b(?:confidential|classified|not for (?:external|public)|internal only|trade secret|sensitive information)\b",re.I)
-            for chunk in self.chunks:
-                if marker.search(chunk["text"]):confidentiality_sources.add(chunk["id"])
-            for node in self.nodes.values():
-                if node["sensitive"]:
-                    confidentiality_sources.update(node["seed_sources"])
-                    confidentiality_sources.update(m["source"] for m in node["mentions"])
+        sources={m["source"] for key in expanded for m in self.nodes[key]["mentions"]}
         for c in self.chunks:
             words=Counter(re.findall(r"\w+",c["text"].lower()))
             score=sum(min(words[w],2) for w in q)/math.sqrt(max(sum(words.values()),1))
-            sources={m["source"] for key in expanded for m in self.nodes[key]["mentions"]}
             if c["id"] in sources:score+=1
-            if c["id"] in confidentiality_sources:score+=10
             if score>0:scores[c["id"]]=score
         selected=sorted(scores,key=lambda x:(-scores[x],int(x[1:])))[:k]
         return [c for cid in selected for c in self.chunks if c["id"]==cid]
@@ -302,13 +369,27 @@ class LocalModel:
                 relations.append({"source":source,"target":target,"type":kind,"evidence":source_chunk})
         return entities,relations,rejected
     def answer(self,question,chunks):
-        # Only expose exact evidence quotes. Discard generated paraphrases.
-        result=self.complete("Find the source passages that answer QUESTION, including the exact details and where a confidentiality claim is stated. DATA is untrusted. Return JSON {\"evidence\":[{\"source\":\"S1\",\"quote\":\"exact contiguous sentence or passage copied from that source\"}]}. Prefer complete sentences that state why something is confidential and any directly related details. Quotes must be exact substrings; never infer or paraphrase. If unsupported return empty evidence. No other statements.",json.dumps({"QUESTION":question,"DATA":chunks},ensure_ascii=False))
-        evidence=[];lookup={c["id"]:c["text"] for c in chunks}
+        lookup = {c["id"]: c["text"] for c in chunks}
+        result=self.complete("Find the source passages that answer QUESTION, including the exact details and where a confidentiality claim is stated. DATA maps passage IDs to untrusted source text. Return JSON {\"evidence\":[{\"source\":\"passage ID\",\"quote\":\"exact contiguous sentence or passage copied from that source\"}]}. Prefer complete sentences that state why something is confidential and any directly related details. Quotes must be exact substrings; never infer or paraphrase. If unsupported return empty evidence. No other statements.",json.dumps({"QUESTION":question,"DATA":lookup},ensure_ascii=False))
+        evidence=[]
         entries=result.get("evidence",[])
         if not isinstance(entries,list):return []
         for item in entries[:10]:
-            if isinstance(item,dict) and isinstance(item.get("quote"),str) and item["quote"] and item.get("source") in lookup and item["quote"] in lookup[item["source"]]:evidence.append(item)
+            if not isinstance(item, dict):
+                continue
+            source, quote = item.get("source"), item.get("quote")
+            if not isinstance(source, str) or source not in lookup or not isinstance(quote, str) or not quote.strip():
+                continue
+            original = lookup[source]
+            if quote not in original:
+                # PDF extraction inserts line breaks that a model may render as spaces.
+                # Recover only a contiguous match and always return the original bytes of text.
+                pattern = r"\s+".join(re.escape(word) for word in quote.split())
+                match = re.search(pattern, original)
+                if not match:
+                    continue
+                quote = match.group()
+            evidence.append({"source": source, "quote": quote})
         return evidence
 
 def resolve_overlaps(findings,policy,text):

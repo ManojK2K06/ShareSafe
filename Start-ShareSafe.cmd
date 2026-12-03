@@ -12,8 +12,11 @@ if exist "%~dp0WindowsApp\bin\ShareSafe.Windows.Pending.exe" (
   if exist "%~dp0WindowsApp\bin\ShareSafe.Windows.Pending.exe.config" del "%~dp0WindowsApp\bin\ShareSafe.Windows.Pending.exe.config"
 )
 if not exist "%SHARESAFE_EXE%" (
-  echo Build ShareSafe first: powershell -File scripts\build-windows.ps1
-  pause
-  exit /b 1
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\build-windows.ps1"
+  if errorlevel 1 (
+    echo ShareSafe could not be built. Check the setup error above and open this launcher again.
+    pause
+    exit /b 1
+  )
 )
 start "" "%SHARESAFE_EXE%" %*
