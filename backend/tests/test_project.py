@@ -118,8 +118,13 @@ class ProjectTests(unittest.TestCase):
             plan=prepare_project([entry('a.py','EMAIL="private@example.com"')]);export_project(plan,True)
     def test_empty_utf8_file_preserved(self):
         plan=prepare_project([entry('__init__.py','')]);self.assertEqual(plan['files'][0]['text'],'')
-    def test_size_limit_blocks_preparation(self):
-        with self.assertRaises(ValueError):prepare_project([entry('big.py','x'*200001)])
+    def test_large_project_preserves_content_and_redacts_tail_in_zip(self):
+        prefix = 'public notes\n' * 80000
+        plan=prepare_project([entry(name,prefix+'alice@example.org') for name in ('one.txt','two.txt')])
+        self.assertGreater(plan['report']['analyzed_characters'],2_000_000)
+        files=contents(plan)
+        for name in ('one.txt','two.txt'):
+            self.assertEqual(files['agent-workspace/'+name],prefix+'ss_value_0001')
     def test_invalid_glossary_replacement_rejected(self):
         for replacement in ['../outside','Generic Client','Generic"Client','x']:
             with self.subTest(replacement=replacement),self.assertRaises(ValueError):prepare_project([entry('a.py','X=1')],{'PrivateClient':replacement})

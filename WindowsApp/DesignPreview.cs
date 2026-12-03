@@ -22,6 +22,7 @@ namespace ShareSafe.Windows {
         internal string[] RenderPreviews(string destination) {
             previewMode = true; StartPosition = FormStartPosition.Manual; Location = new Point(-24000, -24000); Show();
             var save = AllControls(tabs).OfType<Button>().First(x => x.Name == "Save a copy");
+            var preview = AllControls(tabs).OfType<Button>().First(x => x.Name == "Create safe preview");
             if (save.Enabled) throw new InvalidOperationException("Save must be unavailable before a review.");
             source.Text = "Please summarize the project update for our next meeting.\r\n\r\nContact name: Alex Morgan\r\nEmail: alex@example.org\r\n\r\nKeep the summary clear and easy to follow.";
             session = "synthetic-preview-session"; analysis = Json.Read("{\"blocked\":false,\"kind\":\"text\"}");
@@ -55,6 +56,11 @@ namespace ShareSafe.Windows {
             if(KnowledgeMap.ScalarSlice("A\uD835\uDC00B",1,2)!="\uD835\uDC00")throw new InvalidOperationException("Source excerpts must preserve Unicode scalar offsets.");
             if (actionRules.Rows.Count != 11) throw new InvalidOperationException("All supported policy categories must be editable.");
             analysis["blocked"] = true; RefreshWorkflow(); if (save.Enabled) throw new InvalidOperationException("Blocking findings must disable saving even if a preview exists.");
+            if (!preview.Enabled) throw new InvalidOperationException("Blocked reviews must still allow preview.");
+            analysis["blocked"] = false; previewRetainedRisks = 1; RefreshWorkflow();
+            if (save.Enabled || !preview.Enabled) throw new InvalidOperationException("Retained risks require acknowledgement only for saving.");
+            acknowledge.Checked = true;
+            if (!save.Enabled || prepared.Text.Length == 0) throw new InvalidOperationException("Acknowledging risks must preserve the current preview.");
             analysis["blocked"] = false; analysis["kind"] = "image"; imageReviewed = false; RefreshWorkflow(); if (save.Enabled) throw new InvalidOperationException("Images require full-image review.");
             imageReviewed = true; RefreshWorkflow(); if (!save.Enabled) throw new InvalidOperationException("Reviewed images should enable saving.");
             phraseRules.Rows.Clear(); phraseRules.Rows.Add("ProjectCedar", "general project"); if (Pairs(phraseRules)["ProjectCedar"] != "general project") throw new InvalidOperationException("Replacement form round trip failed.");

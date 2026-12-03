@@ -37,7 +37,7 @@ import CryptoKit
         var settable = DarwinBoolean(false)
         guard [kAXTextAreaRole as String, kAXTextFieldRole as String].contains(role), subrole != kAXSecureTextFieldSubrole as String,
               AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success, settable.boolValue,
-              let draft = value(element, kAXValueAttribute as CFString) as? String, draft.count >= 8, draft.count <= 200000 else { return }
+              let draft = value(element, kAXValueAttribute as CFString) as? String, draft.count >= 8 else { return }
         let hash = SHA256.hash(data: Data((bundle + "\n" + draft).utf8)).map { String(format:"%02x", $0) }.joined()
         if hash != lastDraft { lastDraft = hash; stableSince = Date(); return }
         guard Date().timeIntervalSince(stableSince) >= 1.0, hash != shown, Date() > snoozedUntil, panel == nil else { return }

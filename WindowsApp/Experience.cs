@@ -51,13 +51,13 @@ namespace ShareSafe.Windows {
             if (navigation == null) return;
             bool hasReview = session != null, blocked = analysis != null && analysis.ContainsKey("blocked") && Convert.ToBoolean(analysis["blocked"]);
             bool image = analysis != null && Json.Str(analysis, "kind") == "image";
-            bool save = hasReview && !blocked && (image ? imageReviewed : !string.IsNullOrEmpty(prepared.Text));
+            bool save = hasReview && !blocked && (image ? imageReviewed : !string.IsNullOrEmpty(prepared.Text) && (previewRetainedRisks == 0 || acknowledge.Checked));
             progress.Text = tabs.SelectedIndex == 0 ? (hasReview ? (save ? "1  Add content     /     2  Review complete     /     3  Ready to save" : "1  Content added     /     2  Review the suggestions     /     3  Save a copy") : "1  Add your content     /     2  Review the suggestions     /     3  Save a copy") : "Environment: " + prefs.Active.Name + "   /   Processing stays on this device";
             environmentBadge.Text = "ON THIS DEVICE\r\nEnvironment: " + prefs.Active.Name;
             foreach (var button in AllControls(tabs).OfType<Button>()) {
                 switch (button.Name) {
                     case "Check for sensitive information": button.Enabled = (engine.Ready || previewMode) && (imported != null || source.Text.Trim().Length > 0); break;
-                    case "Create safe preview": button.Enabled = hasReview && !blocked && !image; break;
+                    case "Create safe preview": button.Enabled = !image && (hasReview || (engine.Ready && (imported != null || !string.IsNullOrWhiteSpace(source.Text)))); break;
                     case "Continue with privacy rules only": button.Visible = hasReview && Json.Str(analysis, "model_status") == "failed"; break;
                     case "Retrieve evidence": button.Enabled = hasReview && !string.IsNullOrWhiteSpace(question.Text); break;
                     case "Review image": button.Enabled = hasReview && image; break;

@@ -20,7 +20,8 @@ import ServiceManagement
     @Published var result: JSON = [:]
     @Published var decisions: [String: Bool] = [:] { didSet { prepared = ""; imageReviewed = false; acknowledged = false } }
     @Published var prepared = ""
-    @Published var acknowledged = false { didSet { prepared = "" } }
+    @Published var acknowledged = false
+    @Published var previewRetainedRisks = 0
     @Published var optimize = false { didSet { prepared = "" } }
     @Published var imageReviewed = false
     @Published var manualBoxes: [JSON] = [] { didSet { imageReviewed = false } }
@@ -110,8 +111,6 @@ import ServiceManagement
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         await perform {
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-            guard ((attributes[.size] as? NSNumber)?.intValue ?? Int.max) <= 12 * 1024 * 1024 else { throw ShareSafeError.message("Choose a file up to 12 MiB.") }
             var data = try Data(contentsOf: url); var body: JSON = ["name": url.lastPathComponent]
             if ["png", "jpg", "jpeg", "webp"].contains(url.pathExtension.lowercased()) {
                 // The normalized pixels used by Vision are the exact bytes scanned and exported.
@@ -127,7 +126,25 @@ import ServiceManagement
         guard let session else { throw ShareSafeError.message("Analyze content first.") }
         return ["session_id":session, "decisions": decisions, "acknowledged": acknowledged, "optimize": optimize]
     }
-    func preview() async { await perform { let generation = self.revision; let response = try await self.call("/v1/preview", self.reviewBody()); if generation == self.revision { self.prepared = response["text"] as? String ?? "" } } }
+    func preview() async {
+        if session == nil { await analyze() }
+        guard session != nil else { return }
+        guard result["kind"] as? String != "image" else { notice = "Review the full image and mark any additional regions to hide."; return }
+        await perform {
+            let generation = self.revision, decisions = self.decisions, optimize = self.optimize
+            let response = try await self.call("/v1/preview", self.reviewBody())
+            guard generation == self.revision, decisions == self.decisions, optimize == self.optimize else { return }
+            self.previewRetainedRisks = (response["report"] as? JSON)?["retained_risks"] as? Int ?? 0
+            self.prepared = response["text"] as? String ?? ""
+            if self.result["model_status"] as? String == "failed" {
+                self.notice = "Partial preview. Retry local AI or continue with privacy rules only before saving."
+            } else if self.result["blocked"] as? Bool == true {
+                self.notice = "Blocked values are hidden in this preview. Remove them from the source and review again before saving."
+            } else if self.previewRetainedRisks > 0 && !self.acknowledged {
+                self.notice = "Preview ready. Review the retained risks and acknowledge them before saving."
+            }
+        }
+    }
     func export(_ format: String, toVault: Bool = false) async {
         await perform {
             let generation = self.revision

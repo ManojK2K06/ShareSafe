@@ -66,7 +66,7 @@ try {
   assert(!(await send({type:'review',text:'fixture'},{...sender,url:'https://not-enabled.example'})).ok);record('Unapproved custom domain rejected');
   assert((await send({type:'review',text:'fixture'},{...sender,url:'https://custom.example/chat'})).ok);record('Approved custom AI domain accepted');
   assert(!(await send({type:'status'},sender)).ok);record('Content scripts cannot impersonate extension settings');
-  assert(!(await send({type:'review',text:'x'.repeat(200001)},sender)).ok);record('Oversized prompt rejected before transport');
+  const largeDraft='x'.repeat(200001);assert((await send({type:'review',text:largeDraft},sender)).ok);assert.equal(JSON.parse(fetches.at(-1).options.body).text,largeDraft);record('Long draft reaches review intact');
   const report={date:new Date().toISOString(),browser:await browser.version(),domTransport:'real local engine',backgroundTransport:'mock permission tests',passed:results.length,checks:results};
   fs.writeFileSync(path.join(root,'tests','results','browser.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
 } finally {if(browser)await browser.close();engine.kill();}

@@ -9,7 +9,7 @@ import json
 import math
 import re
 import time
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict, deque
 from dataclasses import asdict, dataclass, field
 from urllib.request import Request, build_opener, ProxyHandler
@@ -18,8 +18,6 @@ ACTIONS = {"allow", "warn", "mask", "generalize", "block"}
 CATEGORIES = ("EMAIL", "PHONE", "AADHAAR", "PAN", "ACCOUNT", "CARD", "CREDENTIAL", "PERSON", "ADDRESS", "CONFIDENTIAL", "FINANCIAL")
 DEFAULT_ACTIONS = {c: "mask" for c in CATEGORIES}
 DEFAULT_ACTIONS.update(CREDENTIAL="block", CONFIDENTIAL="generalize", FINANCIAL="generalize")
-MAX_TEXT = 200_000
-MAX_FINDINGS = 2000
 
 @dataclass
 class Policy:
@@ -169,9 +167,10 @@ class GraphIndex:
     This is a lightweight GraphRAG-inspired implementation, not the Microsoft
     GraphRAG package. Edges are typed and retain supporting source chunk IDs.
     """
-    def __init__(self,text,findings=(),model_entities=(),model_edges=()):
+    def __init__(self,text,findings=(),model_entities=(),model_edges=(),*,include_communities=True):
         self.text=text;self.chunks=chunk_text(text);self.nodes={};self.edges=[];self.adj=defaultdict(set)
         self.chunk_starts = [c['start'] for c in self.chunks]
+        self._edge_keys = set()
         mentions=[]
         entity_patterns=[r"\bProject\s+[A-Z][A-Za-z0-9_-]+",r"\b[A-Z][A-Za-z0-9&.-]*(?:\s+[A-Z][A-Za-z0-9&.-]*){0,2}\s+(?:Bank|Ltd|Limited|Corp|Corporation)\b"]
         for pat in entity_patterns:
@@ -186,21 +185,24 @@ class GraphIndex:
             for g in (1,2):
                 name=m.group(g)
                 for s,e in spans(r"(?<!\w)"+re.escape(name)+r"(?!\w)",text): mentions.append((s,e,"entity"))
+        chunk_nodes = defaultdict(dict)
+        seen_mentions = set()
         for s,e,cat in mentions:
+            if (s,e) in seen_mentions:continue
+            seen_mentions.add((s,e))
             name=text[s:e];key=canonical(name)
             if not key:continue
             node=self.nodes.setdefault(key,{"id":key,"label":name,"category":cat,"mentions":[],"sensitive":False,"seed_sources":[]})
-            if len(self.nodes)>1000:raise ValueError("Entity graph exceeds 1000 nodes. Split the document and review all parts")
-            ch=next(c for c in self.chunks if c["start"]<=s<c["end"])
-            mention={"start":s,"end":e,"source":ch["id"]}
-            if mention not in node["mentions"]:node["mentions"].append(mention)
-        for ch in self.chunks:
-            keys=[k for k,n in self.nodes.items() if any(m["source"]==ch["id"] for m in n["mentions"])]
-            for i,a in enumerate(keys):
-                for b in keys[i+1:]:self.edge(a,b,"co_occurs",ch["id"])
+            source = self.source_at(s)
+            node["mentions"].append({"start":s,"end":e,"source":source})
+            chunk_nodes[source][key] = None
+        if include_communities:
+            for source, members in chunk_nodes.items():
+                keys=list(members)
+                for i,a in enumerate(keys):
+                    for b in keys[i+1:]:self.edge(a,b,"co_occurs",source)
         for a,b,s,e in aliases:
-            ch=next(c for c in self.chunks if c["start"]<=s<c["end"])
-            self.edge(a,b,"alias",ch["id"])
+            self.edge(a,b,"alias",self.source_at(s))
         for relation in model_edges:
             a=canonical(relation["source"]);b=canonical(relation["target"])
             if a in self.nodes and b in self.nodes:
@@ -224,11 +226,13 @@ class GraphIndex:
                     a["sensitive"]=b["sensitive"]=True
                     ev=list(set(a["seed_sources"]+b["seed_sources"]+[edge["evidence"]]))
                     a["seed_sources"]=b["seed_sources"]=ev;changed=True
-        self.communities=self.make_communities()
+        self.communities=self.make_communities() if include_communities else []
     def edge(self,a,b,kind,evidence):
         if a not in self.nodes or b not in self.nodes or a==b:return
-        e={"source":a,"target":b,"type":kind,"evidence":evidence}
-        if e not in self.edges:self.edges.append(e)
+        key=(a,b,kind,evidence)
+        if key in self._edge_keys:return
+        self._edge_keys.add(key)
+        self.edges.append({"source":a,"target":b,"type":kind,"evidence":evidence})
         self.adj[a].add(b);self.adj[b].add(a)
     def make_communities(self):
         # Connected components are deliberately simpler than Leiden communities.
@@ -238,9 +242,10 @@ class GraphIndex:
             while queue:
                 for b in sorted(self.adj[queue.pop()]):
                     if b in unseen:unseen.remove(b);component.add(b);queue.append(b)
-            ids=sorted({m["source"] for k in component for m in self.nodes[k]["mentions"]})
+            sources={m["source"] for k in component for m in self.nodes[k]["mentions"]}
+            ids=sorted(sources)
             reports.append({"id":f"C{len(reports)+1}","entities":sorted(component),"sources":ids,
-                "report":"\n".join(f'[{c["id"]}] {c["text"][:350]}' for c in self.chunks if c["id"] in ids)})
+                "report":"\n".join(f'[{cid}] {self.chunks[int(cid[1:])-1]["text"][:350]}' for cid in sorted(sources,key=lambda cid:int(cid[1:])))})
         return reports
     def confidential_findings(self):
         return [Finding(m["start"],m["end"],"CONFIDENTIAL","Confidential project or explicitly evidenced alias across sections","graph",sorted(set(n["seed_sources"]+[m["source"]])))
@@ -418,18 +423,19 @@ def resolve_overlaps(findings,policy,text):
     category_priority={"CREDENTIAL":10,"CARD":9,"ACCOUNT":8,"AADHAAR":7,"PAN":6,"PHONE":5,"EMAIL":4}
     detector_priority={"policy":4,"rule":3,"graph":2,"local-model":1}
     ordered=sorted(findings,key=lambda f:(-priorities[f.action],-category_priority.get(f.category,0),-detector_priority.get(f.detector,0),-(f.end-f.start),f.start))
-    kept=[]
+    starts=[];kept=[]
     for f in ordered:
-        if not any(f.start<g.end and g.start<f.end for g in kept):kept.append(f)
+        i=bisect_left(starts,f.start)
+        if i and kept[i-1].end>f.start:continue
+        if i<len(kept) and kept[i].start<f.end:continue
+        starts.insert(i,f.start);kept.insert(i,f)
     for f in kept:f.id=hashlib.sha256(f"{f.start}:{f.end}:{f.category}".encode()).hexdigest()[:16]
-    return sorted(kept,key=lambda f:f.start)
+    return kept
 
 def analyze(text,policy=None):
     if not isinstance(text,str) or not text.strip():raise ValueError("Provide nonempty text")
-    if len(text)>MAX_TEXT:raise ValueError(f"Text exceeds {MAX_TEXT} characters")
     policy=Policy.parse(policy) if not isinstance(policy,Policy) else policy
     started=time.perf_counter();found=rule_findings(text,policy);warnings=[];model_status="disabled";rejected=0;model_entities=[];model_edges=[]
-    if len(found)>MAX_FINDINGS:raise ValueError("Too many sensitive spans. Split the document and review all parts")
     if policy.use_model:
         try:
             local_model=LocalModel(policy.model)
@@ -441,25 +447,30 @@ def analyze(text,policy=None):
     graph=GraphIndex(text,found,model_entities,model_edges);found+=graph.confidential_findings();found=resolve_overlaps(found,policy,text)
     return {"text":text,"findings":found,"graph":graph,"policy":policy,"warnings":warnings,"model_status":model_status,"rejected_model_suggestions":rejected,"duration_ms":round((time.perf_counter()-started)*1000,3),"sha256":hashlib.sha256(text.encode()).hexdigest()}
 
-def sanitize(result,decisions=None,acknowledged=False):
+def sanitize(result,decisions=None,acknowledged=False,*,preview=False):
     decisions=decisions or {};text=result["text"];findings=result["findings"]
-    if result["model_status"]=="failed":raise ValueError("AI analysis failed; export disabled")
-    if any(f.action=="block" for f in findings):raise ValueError("Blocked by policy. Remove blocked content and analyze again")
+    if not preview:
+        if result["model_status"]=="failed":raise ValueError("AI analysis failed; export disabled")
+        if any(f.action=="block" for f in findings):raise ValueError("Blocked by policy. Remove blocked content and analyze again")
     if not isinstance(decisions,dict) or set(decisions)-{f.id for f in findings}:raise ValueError("Unknown finding decision")
     edits=[];mapping={};counts=Counter();unresolved=[]
     for f in findings:
         apply=decisions.get(f.id,True)
         if not isinstance(apply,bool):raise ValueError("Decisions must be boolean")
         if f.action=="warn" or (not apply and f.action in {"mask","generalize"}):unresolved.append(f.id)
-        if apply and f.action in {"mask","generalize"}:
+        if f.action=="block" or (apply and f.action in {"mask","generalize"}):
             value=text[f.start:f.end];key=(f.category,value.casefold())
             if key not in mapping:
                 counts[f.category]+=1
-                mapping[key]=f"[{f.category}_{counts[f.category]}]" if f.action=="mask" else result["policy"].replacements.get(value.casefold(), f"[{f.category}_CONCEPT_{counts[f.category]}]")
+                mapping[key]=f"[{f.category}_{counts[f.category]}]" if f.action in {"mask","block"} else result["policy"].replacements.get(value.casefold(), f"[{f.category}_CONCEPT_{counts[f.category]}]")
             edits.append((f.start,f.end,mapping[key]))
-    if unresolved and not acknowledged:raise ValueError("Acknowledge retained risks before export")
-    for s,e,replacement in reversed(edits):text=text[:s]+replacement+text[e:]
-    return text,{"redacted":len(edits),"retained_risks":len(unresolved),"acknowledged":bool(acknowledged)}
+    if unresolved and not acknowledged and not preview:raise ValueError("Acknowledge retained risks before export")
+    parts=[];cursor=0
+    for start,end,replacement in edits:
+        parts.extend((text[cursor:start],replacement))
+        cursor=end
+    parts.append(text[cursor:])
+    return ''.join(parts),{"redacted":len(edits),"retained_risks":len(unresolved),"acknowledged":bool(acknowledged)}
 
 def optimize_prompt(text):
     """Only add an instruction scaffold; never introduce document facts."""

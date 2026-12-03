@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib,io,json,os,re,secrets,shutil,stat,subprocess,threading,time,zipfile
 from pathlib import Path
 from .core import Policy,GraphIndex,rule_findings,LocalModel
-from .project import safe_path,prepare_project,folder_entries,export_project,_extra_values,AGENT_README,MAX_BYTES,MAX_INVENTORY
+from .project import safe_path,prepare_project,folder_entries,export_project,_extra_values,AGENT_README
 
 IMAGE='sharesafe-agent:local'
 SAFE_ENV={'PATH':os.environ.get('PATH',''),'HOME':os.environ.get('HOME','')}
@@ -18,6 +18,8 @@ if os.name=='nt':
     # These are CLI environment values, never container --env values.
     SAFE_ENV.update({k:os.environ[k] for k in ('SystemRoot','WINDIR','USERPROFILE','LOCALAPPDATA','APPDATA','TEMP','TMP') if k in os.environ})
 MAX_OUTPUT=24_000
+SANDBOX_BYTE_BUDGET=12*1024*1024
+SANDBOX_FILE_BUDGET=5000
 
 def bounded_process(args,timeout,env=SAFE_ENV,input=None):
     """Bound output while reading, rather than accumulating untrusted output."""
@@ -129,7 +131,10 @@ class Workspaces:
                 target.write_text(item['text'],encoding='utf-8')
             (destination/'SHARESAFE_AGENT_PROMPT.txt').write_text(plan['prompt'],encoding='utf-8')
             (destination/'SHARESAFE_AGENT_README.md').write_text(AGENT_README,encoding='utf-8')
+            sizes = [p.stat().st_size for p in destination.rglob('*') if p.is_file()]
             record={'id':wid,'known':list(plan['mappings']),
+                    'byte_budget':max(SANDBOX_BYTE_BUDGET,sum(sizes)),
+                    'file_budget':max(SANDBOX_FILE_BUDGET,len(sizes)),
                     'allowed':[m['replacement'] for m in plan['mappings'].values()],
                     'reviewed':True,'created':time.time(),'report':plan['report'],'quarantined':False}
             private_json(self.registry/(wid+'.json'),record)
@@ -162,9 +167,9 @@ class Workspaces:
             for name in files:
                 path=Path(current)/name;rel=path.relative_to(destination).as_posix();info=path.lstat()
                 if not stat.S_ISREG(info.st_mode) or is_link(path) or info.st_nlink>1:failures.append('non_regular_file');continue
-                if info.st_size>MAX_BYTES:failures.append('oversize_file');continue
+                if info.st_size>record.get('byte_budget',SANDBOX_BYTE_BUDGET):failures.append('oversize_file');continue
                 total+=info.st_size
-                if len(hashes)>=MAX_INVENTORY or total>MAX_BYTES:failures.append('workspace_size_limit');break
+                if len(hashes)>=record.get('file_budget',SANDBOX_FILE_BUDGET) or total>record.get('byte_budget',SANDBOX_BYTE_BUDGET):failures.append('workspace_size_limit');break
                 data=path.read_bytes()
                 try:text=data.decode('utf-8')
                 except UnicodeDecodeError:failures.append('unscanned_binary');continue

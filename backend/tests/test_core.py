@@ -30,8 +30,11 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(analyze('The public workshop begins on Tuesday at noon.')['findings'],[])
     def test_empty(self):
         with self.assertRaises(ValueError):analyze('  ')
-    def test_size_limit(self):
-        with self.assertRaises(ValueError):analyze('x'*(MAX_TEXT+1))
+    def test_long_document_redacts_last_finding(self):
+        text = ('Public notes.\n' * 16000) + ('Contact alice@example.org.\n' * 2001)
+        clean, report = sanitize(analyze(text))
+        self.assertEqual(report['redacted'],2001)
+        self.assertEqual(clean,text.replace('alice@example.org','[EMAIL_1]'))
     def test_exact_offsets_unicode(self):
         r=analyze('🙂 mail alice@example.com');f=r['findings'][0];self.assertEqual(r['text'][f.start:f.end],'alice@example.com')
 

@@ -9,13 +9,11 @@ import io,zipfile
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageOps
 from docx import Document
-from .core import MAX_TEXT
 
-MAX_BYTES=12*1024*1024
 Image.MAX_IMAGE_PIXELS=16_000_000
 
 def ingest(name,data,ocr=True):
-    if not isinstance(data,bytes) or not data or len(data)>MAX_BYTES:raise ValueError('Upload a nonempty file smaller than 12 MiB')
+    if not isinstance(data,bytes) or not data:raise ValueError('Upload a nonempty file')
     ext=Path(name).suffix.lower();warnings=[];words=[];image=None;pages=[]
     if ext in {'.txt','.md','.csv','.json'}:
         try:text=data.decode('utf-8-sig')
@@ -42,7 +40,6 @@ def ingest(name,data,ocr=True):
         if not data.startswith(b'%PDF-'):raise ValueError('Not a PDF file')
         with pymupdf.open(stream=data,filetype='pdf') as doc:
             if doc.is_encrypted:raise ValueError('Encrypted PDFs are not supported')
-            if len(doc)>100:raise ValueError('PDF exceeds 100 pages')
             page_text=[p.get_text() for p in doc]
             text='\n\n'.join(page_text)
             offset=0
@@ -58,7 +55,6 @@ def ingest(name,data,ocr=True):
         if ocr:warnings.append('OCR is supplied by the native macOS Vision client')
         warnings.append('OCR can miss text. Inspect the entire image and add manual rectangles before export. PNG export removes source metadata.')
     else:raise ValueError('Supported formats: TXT, MD, CSV, JSON, DOCX, PDF, PNG, JPEG and WEBP')
-    if len(text)>MAX_TEXT:raise ValueError('Extracted text exceeds 200,000 characters')
     if not text.strip() and kind!='image':raise ValueError('No text could be extracted; file export is disabled')
     return {'text':text,'kind':kind,'warnings':warnings,'words':words,'image':image,'name':Path(name).name,'pages':pages}
 

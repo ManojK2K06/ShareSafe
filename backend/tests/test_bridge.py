@@ -42,6 +42,9 @@ class BridgeTests(unittest.TestCase):
         r=self.analyze('api_key=fixture-secret-928');self.assertTrue(r['blocked']);self.assertEqual(self.request('/v1/export',{'session_id':r['session_id']})[0],400)
     def test_retained_requires_ack(self):
         r=self.analyze();decisions={f['id']:False for f in r['findings']}
+        status,preview,_=self.request('/v1/preview',{'session_id':r['session_id'],'decisions':decisions})
+        self.assertEqual(status,200);self.assertIn('alice@example.org',preview['text'])
+        self.assertEqual(preview['report']['retained_risks'],1)
         self.assertEqual(self.request('/v1/export',{'session_id':r['session_id'],'decisions':decisions})[0],400)
         status,out,_=self.request('/v1/export',{'session_id':r['session_id'],'decisions':decisions,'acknowledged':True});self.assertEqual(status,200);self.assertIn(b'alice@example.org',base64.b64decode(out['data']))
     def test_clean_export_and_audit_no_raw_text(self):
@@ -60,8 +63,20 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(self.request('/v1/browser/review',{'text':'Public draft.'},token='b'*64)[0],200)
     def test_requested_model_failure_stops_export(self):
         with patch('sharesafe_engine.core.LocalModel.detect',side_effect=RuntimeError('Offline')):
-            r=self.analyze('Public draft.',{'use_model':True});self.assertEqual(r['model_status'],'failed')
+            r=self.analyze('Contact alice@example.org.',{'use_model':True});self.assertEqual(r['model_status'],'failed')
+            status,preview,_=self.request('/v1/preview',{'session_id':r['session_id']})
+            self.assertEqual(status,200);self.assertEqual(preview['text'],'Contact [EMAIL_1].')
             self.assertEqual(self.request('/v1/export',{'session_id':r['session_id']})[0],400)
+    def test_imported_long_text_previews_blocked_value_without_permitting_save(self):
+        prefix='public material\n'*15000
+        data=(prefix+'api_key=fixture-secret-928').encode()
+        status,review,_=self.request('/v1/analyze',{'name':'notes.txt','file':base64.b64encode(data).decode()})
+        self.assertEqual(status,200);self.assertTrue(review['blocked'])
+        body={'session_id':review['session_id'],'decisions':{f['id']:False for f in review['findings']},
+              'acknowledged':True}
+        status,preview,_=self.request('/v1/preview',body)
+        self.assertEqual(status,200);self.assertEqual(preview['text'],prefix+'api_key=[CREDENTIAL_1]')
+        self.assertEqual(self.request('/v1/export',dict(body,preview=True))[0],400)
     def test_graph_retrieves_source(self):
         r=self.analyze('Project Orion is confidential. Project Orion includes module Vega.')
         response=self.request('/v1/query',{'session_id':r['session_id'],'question':'Orion'})[1];self.assertTrue(response['evidence']);self.assertIn('Orion',response['evidence'][0]['quote'])

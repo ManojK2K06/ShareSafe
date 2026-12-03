@@ -12,7 +12,7 @@ using System.Web.Script.Serialization;
 
 namespace ShareSafe.Windows {
     public static class Json {
-        public static JavaScriptSerializer Serializer() { return new JavaScriptSerializer { MaxJsonLength = 36 * 1024 * 1024, RecursionLimit = 100 }; }
+        public static JavaScriptSerializer Serializer() { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 100 }; }
         public static string Write(object value) { return Serializer().Serialize(value); }
         public static Dictionary<string, object> Read(string value) { return Serializer().Deserialize<Dictionary<string, object>>(value); }
         public static string Str(Dictionary<string, object> obj, string key) { return obj.ContainsKey(key) ? Convert.ToString(obj[key]) : ""; }
@@ -71,7 +71,7 @@ namespace ShareSafe.Windows {
         public bool Ready { get; private set; }
         public Engine(string repository, Preferences settings) {
             root = repository; prefs = settings;
-            http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(9), MaxResponseContentBufferSize = 36 * 1024 * 1024 };
+            http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(9), MaxResponseContentBufferSize = int.MaxValue };
         }
         public async Task Start() {
             var python = Path.Combine(root, ".venv", "Scripts", "python.exe");

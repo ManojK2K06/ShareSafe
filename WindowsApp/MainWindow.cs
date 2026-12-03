@@ -33,6 +33,7 @@ namespace ShareSafe.Windows {
         Dictionary<string, object> analysis, plan;
         KnowledgeWindow knowledgeWindow;
         List<object> manualBoxes = new List<object>(); bool imageReviewed, changing, exiting; int generation;
+        int previewRetainedRisks;
         public PromptMonitor Monitor { get; private set; }
         public MainWindow(Engine bridge, Preferences settings) {
             engine = bridge; prefs = settings;
@@ -42,9 +43,9 @@ namespace ShareSafe.Windows {
             ReviewPage(); EnvironmentsPage(); ProjectPage(); SandboxPage(); VaultPage(); ActivityPage(); SettingsPage();
             source.TextChanged += delegate { if (!changing) { imported = null; importedName = null; InvalidateReview(); } };
             policy.TextChanged += delegate { if (!changing) InvalidateReview(); };
-            acknowledge.CheckedChanged += delegate { prepared.Clear(); };
+            acknowledge.CheckedChanged += delegate { RefreshWorkflow(); };
             optimize.CheckedChanged += delegate { prepared.Clear(); };
-            findings.CellValueChanged += delegate { prepared.Clear(); imageReviewed = false; acknowledge.Checked = false; RefreshWorkflow(); };
+            findings.CellValueChanged += delegate { if (!changing) { prepared.Clear(); imageReviewed = false; acknowledge.Checked = false; RefreshWorkflow(); } };
             findings.CurrentCellDirtyStateChanged += delegate { if (findings.IsCurrentCellDirty) findings.CommitEdit(DataGridViewDataErrorContexts.Commit); };
             folder.TextChanged += delegate { InvalidateProject(); }; task.TextChanged += delegate { InvalidateProject(); }; glossary.TextChanged += delegate { if (!changing) InvalidateProject(); };
             FormClosing += delegate(object sender, FormClosingEventArgs args) { if (!exiting && args.CloseReason == CloseReason.UserClosing) { args.Cancel = true; Hide(); status.Text = "ShareSafe remains active in the notification area."; } };
@@ -61,7 +62,7 @@ namespace ShareSafe.Windows {
         public void ExitApplication() { exiting = true; if(knowledgeWindow!=null)knowledgeWindow.Close(); Monitor.Dispose(); Close(); }
         public void ReviewClipboard() { tabs.SelectedIndex = 0; source.Text = Clipboard.ContainsText() ? Clipboard.GetText() : ""; }
         public void PauseMonitoring() { monitoring.Checked = false; prefs.Monitoring = false; PrivateStore.Save(prefs); Monitor.Dismiss(); }
-        static TextBox Editor(bool readOnly = false) { return new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical, AcceptsReturn = true, AcceptsTab = true, ReadOnly = readOnly, WordWrap = true, Font = Appearance.Body }; }
+        static TextBox Editor(bool readOnly = false) { return new TextBox { Dock = DockStyle.Fill, Multiline = true, MaxLength = int.MaxValue, ScrollBars = ScrollBars.Vertical, AcceptsReturn = true, AcceptsTab = true, ReadOnly = readOnly, WordWrap = true, Font = Appearance.Body }; }
         TabPage Page(string name) { var page = new TabPage(name) { Padding = new Padding(20), BackColor = Appearance.Eggshell }; tabs.TabPages.Add(page); return page; }
         static FlowLayoutPanel Bar(int height = 58) { return new FlowLayoutPanel { Dock = DockStyle.Top, Height = height, Padding = new Padding(0, 8, 0, 4), WrapContents = true }; }
         Button ActionButton(string name, Func<Task> action) {
@@ -124,7 +125,6 @@ namespace ShareSafe.Windows {
         async Task Import() {
             using (var dialog = new OpenFileDialog { Filter = "Supported inputs|*.txt;*.md;*.csv;*.json;*.docx;*.pdf;*.png;*.jpg;*.jpeg;*.webp" }) {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                if (new FileInfo(dialog.FileName).Length > 12 * 1024 * 1024) throw new InvalidOperationException("Input exceeds 12 MiB.");
                 imported = File.ReadAllBytes(dialog.FileName); importedName = Path.GetFileName(dialog.FileName);
                 changing = true; source.Text = "File ready: " + importedName + "\r\n\r\nChoose Check for sensitive information to review this file."; changing = false; InvalidateReview();
                 // OCR uses a normalized temporary image; it never changes the source file.
@@ -147,11 +147,14 @@ namespace ShareSafe.Windows {
             } else body["text"] = source.Text;
             var result = await engine.Request("/v1/analyze", body);
             if (generation != current) return;
-            analysis = result; session = Json.Str(result, "session_id"); changing = true; source.Text = Json.Str(result, "text"); changing = false;
-            foreach (Dictionary<string, object> finding in Json.Array(result, "findings")) {
-                var row = findings.Rows[findings.Rows.Add(true, Json.Str(finding, "category"), Json.Str(finding, "action"), Json.Str(finding, "value"), Json.Str(finding, "reason"))]; row.Tag = Json.Str(finding, "id");
-                if (new[] { "block", "allow" }.Contains(Json.Str(finding, "action"))) { row.Cells["Apply"].ReadOnly = true; row.Cells["Apply"].ToolTipText = "This action is controlled by the active environment's policy."; }
-            }
+            analysis = result; session = Json.Str(result, "session_id"); changing = true;
+            try {
+                source.Text = Json.Str(result, "text");
+                foreach (Dictionary<string, object> finding in Json.Array(result, "findings")) {
+                    var row = findings.Rows[findings.Rows.Add(true, Json.Str(finding, "category"), Json.Str(finding, "action"), Json.Str(finding, "value"), Json.Str(finding, "reason"))]; row.Tag = Json.Str(finding, "id");
+                    if (new[] { "block", "allow" }.Contains(Json.Str(finding, "action"))) { row.Cells["Apply"].ReadOnly = true; row.Cells["Apply"].ToolTipText = "This action is controlled by the active environment's policy."; }
+                }
+            } finally { changing = false; }
             evidence.Text = ReviewSummary(result);
             if (Json.Str(result, "model_status") == "failed")
                 status.Text = "Local AI review failed. Retry the check or continue with privacy rules only.";
@@ -183,7 +186,24 @@ namespace ShareSafe.Windows {
             foreach (DataGridViewRow row in findings.Rows) decisions[(string)row.Tag] = Convert.ToBoolean(row.Cells["Apply"].Value);
             return new Dictionary<string, object> { { "session_id", session }, { "decisions", decisions }, { "acknowledged", acknowledge.Checked }, { "optimize", optimize.Checked }, { "format", format.Text }, { "image_reviewed", imageReviewed }, { "boxes", manualBoxes } };
         }
-        async Task Preview() { prepared.Text = Json.Str(await engine.Request("/v1/preview", ReviewBody()), "text"); status.Text = "Your preview is ready. Read it, then save a copy or store it in the vault."; }
+        async Task Preview() {
+            if (session == null) await Analyze();
+            RequireReview();
+            if (Json.Str(analysis, "kind") == "image") { await ImageReview(); return; }
+            var current = session;
+            var response = await engine.Request("/v1/preview", ReviewBody());
+            if (session != current) return;
+            var report = (Dictionary<string, object>)response["report"];
+            previewRetainedRisks = Convert.ToInt32(report["retained_risks"]);
+            prepared.Text = Json.Str(response, "text");
+            if (Json.Str(analysis, "model_status") == "failed")
+                status.Text = "Partial preview. Local AI review failed. Retry or continue with privacy rules only before saving.";
+            else if (Convert.ToBoolean(analysis["blocked"]))
+                status.Text = "Blocked values are hidden in this preview. Remove them from the source and review again before saving.";
+            else if (previewRetainedRisks > 0 && !acknowledge.Checked)
+                status.Text = "Preview ready. Review the retained risks and acknowledge them before saving.";
+            else status.Text = "Preview ready. Read it before saving.";
+        }
         async Task ImageReview() {
             RequireReview(); if (Json.Str(analysis, "kind") != "image") throw new InvalidOperationException("Import and analyze an image first.");
             var selected = new HashSet<string>();

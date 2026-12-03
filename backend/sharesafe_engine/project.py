@@ -18,12 +18,6 @@ import stat
 import zipfile
 from .core import GraphIndex, Policy, rule_findings, canonical
 
-MAX_INVENTORY = 5000
-MAX_FILES = 512
-MAX_BYTES = 12 * 1024 * 1024
-MAX_FILE_CHARACTERS = 200_000
-MAX_CHARACTERS = 2_000_000
-MAX_PROMPT = 12_000
 TEXT_SUFFIXES = frozenset('.py .js .mjs .cjs .jsx .ts .tsx .html .htm .css .scss .json .yaml .yml .toml .ini .cfg .md .txt .sql .sh .ps1 .bat .cmd .rs .go .java .c .h .cpp .hpp .cs .xml .vue .svelte .rb .php .r .swift .plist .xcconfig .xcscheme .pbxproj .metal'.split())
 TEXT_NAMES = frozenset({'dockerfile', 'makefile', 'license', 'requirements.txt'})
 EXCLUDED_PARTS = frozenset({'.git', '.hg', '.svn', '.ssh', '.aws', '.azure', '.gcloud', '.codex', '.agents', '.antigravity', '.idea', '.vscode', 'node_modules', '.venv', 'venv', '.deps', '.models', '__pycache__', '.cache', '.history', 'dist', 'build', 'coverage', '.next', '.nuxt'})
@@ -82,7 +76,7 @@ def exclusion_reason(path):
 
 def _extra_values(text):
     # Quoted literal values only: never replace process.env/config expressions.
-    assignments = re.compile(r'''(?im)["']?(?:[a-z0-9]+_)*(?:password|passwd|pwd|secret|token|api_?key|access_?token|secret_key|client_secret|database_url|connection_string|auth_token)["']?\s*[:=]\s*(["'])([^\n]*?)\1''')
+    assignments = re.compile(r'''(?im)(?:password|passwd|pwd|secret|token|api_?key|access_?token|secret_key|client_secret|database_url|connection_string|auth_token)["']?\s*[:=]\s*(["'])([^\n]*?)\1''')
     values = [(m.group(2), 'CREDENTIAL') for m in assignments.finditer(text) if len(m.group(2)) >= 4]
     for m in re.finditer(r'https?://[^\s"\'<>`]+', text, re.I): values.append((m.group(), 'ENDPOINT'))
     for m in re.finditer(r'''(?i)\b[A-Z]:[\\/][^\s"'<>`]+|/(?:Users|home|mnt|etc|var|opt)/[^\s"'<>`]+''', text):
@@ -126,13 +120,13 @@ def _syntax(path, before, after):
 
 
 def prepare_project(entries, glossary=None, prompt='Review the prepared project using only this workspace.'):
-    if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_INVENTORY:
-        raise ValueError('Select a folder with 1 to 5000 inventory entries')
-    if not isinstance(prompt, str) or not 1 <= len(prompt) <= MAX_PROMPT:
-        raise ValueError('The agent prompt must contain 1 to 12000 characters')
+    if not isinstance(entries, list) or not entries:
+        raise ValueError('Select a folder with project files')
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError('Enter an agent prompt')
     mappings = _glossary(glossary)
     records, excluded, seen = [], [], set()
-    byte_count = character_count = 0
+    character_count = 0
     for entry in entries:
         if not isinstance(entry, dict): raise ValueError('Invalid project file entry')
         path = safe_path(entry.get('path'))
@@ -145,18 +139,13 @@ def prepare_project(entries, glossary=None, prompt='Review the prepared project 
             continue
         raw = entry.get('data')
         if not isinstance(raw, bytes): raise ValueError('Project content must be decoded bytes')
-        byte_count += len(raw)
-        if byte_count > MAX_BYTES: raise ValueError('Project upload exceeds 12 MiB')
         try: value = raw.decode('utf-8-sig')
         except UnicodeDecodeError:
             excluded.append({'path': path, 'reason': 'not_utf8'}); continue
         if '\x00' in value:
             excluded.append({'path': path, 'reason': 'binary_content'}); continue
-        if len(value) > MAX_FILE_CHARACTERS: raise ValueError('A project file exceeds 200000 characters')
         character_count += len(value)
-        if character_count > MAX_CHARACTERS: raise ValueError('Project exceeds 2000000 analyzed characters')
         records.append({'path': path, 'text': value})
-        if len(records) > MAX_FILES: raise ValueError('Project exceeds 512 supported text files')
     if not records: raise ValueError('No supported UTF-8 project files remain')
 
     policy = Policy(confidential_terms=[x['source'] for x in mappings.values()])
@@ -166,7 +155,7 @@ def prepare_project(entries, glossary=None, prompt='Review the prepared project 
     for record in analyzed:
         value = record['text']
         findings = rule_findings(value, policy)
-        graph = GraphIndex(value, findings) if value.strip() else None
+        graph = GraphIndex(value, findings, include_communities=False) if value.strip() else None
         for f in findings:
             original = value[f.start:f.end]
             if f.category == 'CREDENTIAL' and re.match(r'(?:process\.env|os\.(?:getenv|environ)|getenv\(|\$\{|\$env:)', original):
@@ -193,7 +182,6 @@ def prepare_project(entries, glossary=None, prompt='Review the prepared project 
             seeds.add(other); pending.append(other)
     for key in seeds:
         mappings.setdefault(key, {'source':labels[key],'category':'CONFIDENTIAL'})
-    if len(mappings) > 3000: raise ValueError('Too many replacement values; split the project')
     sources = sorted(mappings, key=lambda x:(-len(x), x))
     for index, key in enumerate(sorted(mappings), 1):
         item = mappings[key]
@@ -288,7 +276,7 @@ def folder_entries(folder):
     root=raw_root.resolve()
     if getattr(root.stat(),'st_file_attributes',0) & getattr(stat,'FILE_ATTRIBUTE_REPARSE_POINT',0):
         raise ValueError('A reparse-point project root is not accepted')
-    entries=[]; total_bytes=0; included_files=0
+    entries=[]
     for current, dirs, files in os.walk(root,followlinks=False):
         for name in list(dirs):
             p=Path(current)/name
@@ -303,12 +291,8 @@ def folder_entries(folder):
             entry={'path':relative,'link':link}
             if link or exclusion_reason(relative): entry['omitted']=True
             else:
-                if info.st_size>MAX_BYTES: raise ValueError('A project file exceeds the byte limit')
-                total_bytes+=info.st_size; included_files+=1
-                if total_bytes>MAX_BYTES or included_files>MAX_FILES: raise ValueError('Project exceeds 12 MiB or 512 supported files')
                 entry['data']=p.read_bytes()
             entries.append(entry)
-            if len(entries)>MAX_INVENTORY: raise ValueError('Project inventory exceeds 5000 entries')
     return entries
 
 

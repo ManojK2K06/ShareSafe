@@ -10,6 +10,8 @@ Double-click **Start-ShareSafe.cmd**. The launcher builds the Windows app if its
 
 In **Review & share**, use **Use local AI for this review and knowledge graph** to override the active environment's default. With Ollama running and the selected model installed, **Check for sensitive information** also builds source-backed graph relationships. If the model check fails, **Continue with privacy rules only** reruns the current input. Blocking privacy rules still apply. Under **Why these changes?**, enter a question and choose **Retrieve evidence** to see the source passage, line, character range and PDF page when available.
 
+Choose **Create safe preview** after pasting text or choosing a document. ShareSafe reviews the current input if needed and displays the draft, including masked values for blocking findings. A partial review after a local AI failure can be inspected before retrying. Document and project preparation have no fixed character quota. Large reviews use local memory and may take longer.
+
 For a fresh build:
 
 ```powershell
@@ -19,7 +21,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -P
 
 Read the complete [Windows end-to-end architecture](docs/WINDOWS_ARCHITECTURE.md) and [Windows build/acceptance guide](docs/WINDOWS_ACCEPTANCE.md). The executable requires the local engine venv in this source build; the optional self-contained packaging path is provided but was not built here. Desktop overlays depend on app accessibility and do not intercept every Send. Saved privacy environments are distinct from actual execution sandboxes.
 
-The restricted Windows engine suite recorded **156 passes and one skip**. In the 28-page Orison Basin dossier, asking “Where is BS-17 marked confidential?” returns the equipment note on PDF page 9. Asking the same question about ENV-044 returns the handover restriction on page 10. The suite checks the quoted text against the original document offsets. The Windows desktop run also verified model-failure recovery and a redacted preview. The managed host blocked loopback access for live Ollama verification.
+The restricted Windows engine suite recorded **157 passes and one skip**. In the 28-page Orison Basin dossier, asking “Where is BS-17 marked confidential?” returns the equipment note on PDF page 9. Asking the same question about ENV-044 returns the handover restriction on page 10. The suite checks the quoted text against the original document offsets. The Windows desktop run also verified model-failure recovery and a redacted preview. The managed host blocked loopback access for live Ollama verification.
 
 ## macOS application
 

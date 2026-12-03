@@ -26,7 +26,7 @@ async function handle(message,sender) {
   if (!message || typeof message !== "object") throw Error("Invalid request.");
   if (message.type === "status" && sender.id === api.runtime.id && !sender.tab) return local("/v1/browser/status");
   if (message.type !== "review" || !await allowedSender(sender)) throw Error("This page has not been enabled for ShareSafe.");
-  if (typeof message.text !== "string" || !message.text.trim() || message.text.length > 200000) throw Error("Enter a prompt of up to 200,000 characters.");
+  if (typeof message.text !== "string" || !message.text.trim()) throw Error("Enter a prompt to review.");
   return local("/v1/browser/review", {text: message.text});
 }
 api.runtime.onMessage.addListener((message,sender,reply) => {

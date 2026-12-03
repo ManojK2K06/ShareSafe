@@ -59,7 +59,7 @@ import AppKit
     @ObservedObject var model:AppModel
     @State private var format="txt"
     private var blocked:Bool { model.result["blocked"] as? Bool == true }
-    private var canSave:Bool { model.session != nil && !blocked && (model.image == nil ? !model.prepared.isEmpty : model.imageReviewed) }
+    private var canSave:Bool { model.session != nil && !blocked && (model.image == nil ? !model.prepared.isEmpty && (model.previewRetainedRisks == 0 || model.acknowledged) : model.imageReviewed) }
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:20) {
@@ -81,13 +81,16 @@ import AppKit
                         .font(.caption)
                     TextEditor(text:$model.text).font(.body).frame(height:145).ssInput().accessibilityLabel("Source input")
                     Button { Task { await model.analyze() } } label:{Label("Check for sensitive information",systemImage:"checkmark.shield")}.ssPrimary().disabled(model.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    if model.session == nil {
+                        Button { Task { await model.preview() } } label:{Label("Create safe preview",systemImage:"doc.text.magnifyingglass")}.disabled(model.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    }
                 }
                 if model.session != nil {
                     SSCard("Suggested changes",subtitle:"\(model.findings.count) supported finding(s). Read each suggestion and choose what to change.") {
                         if blocked {
                             Label("Saving is paused. A blocking rule or failed model review needs attention.",systemImage:"exclamationmark.circle").font(.callout)
                             if model.result["model_status"] as? String == "failed" {
-                                Text("The local model could not be reached. You can rerun this document with privacy rules only; that will allow you to inspect the findings and create a safe preview.").font(.caption)
+                                Text("The local AI review was incomplete. You can inspect the partial preview, retry the review, or continue with privacy rules only before saving.").font(.caption)
                                 Button { Task { await model.analyze(rulesOnly:true) } } label:{Label("Continue with privacy rules only",systemImage:"arrow.clockwise")}.ssPrimary()
                             }
                         }
@@ -106,7 +109,7 @@ import AppKit
                         }
                     } else {
                         SSCard("Your safe preview",subtitle:"Read the exact text you will save. Review every part before sharing it.") {
-                            Button { Task { await model.preview() } } label:{Label("Create safe preview",systemImage:"doc.text.magnifyingglass")}.ssPrimary().disabled(blocked)
+                            Button { Task { await model.preview() } } label:{Label("Create safe preview",systemImage:"doc.text.magnifyingglass")}.ssPrimary()
                             ScrollView { Text(model.prepared.isEmpty ? "Your prepared text will appear here after you create a preview." : model.prepared).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(12) }.frame(minHeight:100,maxHeight:220).ssInput()
                         }
                     }

@@ -40,7 +40,7 @@ The menu bar provides Open ShareSafe, Review clipboard, the prompt-monitor toggl
 
 ## Review and policy features
 
-Inputs are pasted text, TXT, Markdown, CSV, JSON, DOCX, text-bearing PDF, PNG, JPEG and WEBP. Documents up to 12 MiB and extracted text up to 200,000 characters are supported. PDFs are limited to 100 pages. Screenshots are limited to 16 million pixels.
+Inputs are pasted text, TXT, Markdown, CSV, JSON, DOCX, text-bearing PDF, PNG, JPEG and WEBP. Document review processes the full extracted text with no fixed character or PDF page quota. Available memory and document parser safeguards limit practical input sizes. Screenshots are limited to 16 million pixels.
 
 Supported detection categories are email, Indian mobile-number candidates, Aadhaar-shaped candidates, PAN syntax, labelled bank accounts, Luhn-valid card candidates, credentials, explicitly labelled people and addresses, financial values and confidentiality indicators. Credential patterns include labelled assignments, several token prefixes, private-key blocks and JWT-shaped values. These are candidate patterns, not identity validation or proof of secrecy.
 
@@ -88,7 +88,7 @@ This integration covers supported DOM/editor events. Provider pages change. Clos
 
 Prompt monitoring is opt-in and requires Accessibility permission. The Settings allowlist contains bundle IDs; initial entries cover the expected ChatGPT and Claude desktop identifiers, and running app IDs are visible for adding other wrappers. Browsers use the extension to avoid duplicate native monitoring.
 
-The monitor polls only the enabled frontmost app. It excludes secure text fields and requires an editable Accessibility value between 8 and 200,000 characters. After the draft stabilizes, a floating nonactivating panel offers a local review. It shows prepared text and an explicit Replace prompt or Copy prepared action.
+The monitor polls only the enabled frontmost app. It excludes secure text fields and requires an editable Accessibility value of at least 8 characters. After the draft stabilizes, a floating nonactivating panel offers a local review. It shows prepared text and an explicit Replace prompt or Copy prepared action.
 
 Replacement checks the original Accessibility value before writing and verifies the resulting value afterward. The user still chooses when to send. The same captured draft is not offered again automatically; dismissal also delays offers for newly changed drafts for 20 seconds. This does not install a global keyboard hook or inspect every application. Editors that do not expose readable/writable Accessibility values use explicit clipboard review. Editable fields in an enabled app can produce an offer even if they are not its primary composer.
 
@@ -96,7 +96,7 @@ Replacement checks the original Accessibility value before writing and verifies 
 
 The user selects an ordinary project folder, supplies private identifier replacements and writes an agent task. The engine inventories it without executing project code, installing dependencies or asking a model to interpret repository instructions.
 
-Private/generated directories, version history, agent configuration, environment files, key material, databases, logs, encrypted artifacts, generated minified files and unsupported binary assets are omitted. Links are not followed. Supported UTF-8 source/text files are bounded to 512 files, 12 MiB total, 200,000 characters per file and two million characters total; the inventory is capped at 5,000 entries. A source inside ShareSafe storage, or a source containing that storage, is rejected.
+Private/generated directories, version history, agent configuration, environment files, key material, databases, logs, encrypted artifacts, generated minified files and unsupported binary assets are omitted. Links are not followed. Preparation scans each supported UTF-8 file and reports the total characters reviewed. Available local memory and processing time determine the practical project size. A source inside ShareSafe storage, or a source containing that storage, is rejected.
 
 The preparation pipeline replaces supported credentials, endpoint values, host paths and mapped identifiers consistently across file contents, sanitized relative paths, code imports and the task prompt. Swift, plist, Xcode configuration/project files and Metal source are supported as text alongside common web/backend languages. Explicit aliases can propagate across files. Unsafe paths, collisions after renaming, damaged Python/JSON syntax and detectable residual risks stop preparation. Other languages retain a clear unchecked syntax status.
 

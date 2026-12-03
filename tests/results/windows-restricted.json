@@ -1,8 +1,8 @@
 {
-  "utc": "2026-12-03T13:42:02.517619+00:00",
+  "utc": "2026-12-03T14:12:49.456180+00:00",
   "scope": "Portable engine, in-memory HTTP handlers (NO TCP claim), Windows parent lifecycle, workspace argument and export checks; NO actual Docker claim",
-  "tests_run": 157,
-  "passed": 156,
+  "tests_run": 158,
+  "passed": 157,
   "skipped": 1,
   "failures": 0,
   "errors": 0,
@@ -36,6 +36,10 @@
       "status": "passed"
     },
     {
+      "name": "test_core.DetectionTests.test_long_document_redacts_last_finding",
+      "status": "passed"
+    },
+    {
       "name": "test_core.DetectionTests.test_luhn",
       "status": "passed"
     },
@@ -61,10 +65,6 @@
     },
     {
       "name": "test_core.DetectionTests.test_secret_blocks",
-      "status": "passed"
-    },
-    {
-      "name": "test_core.DetectionTests.test_size_limit",
       "status": "passed"
     },
     {
@@ -312,6 +312,10 @@
       "status": "passed"
     },
     {
+      "name": "test_project.ProjectTests.test_large_project_preserves_content_and_redacts_tail_in_zip",
+      "status": "passed"
+    },
+    {
       "name": "test_project.ProjectTests.test_links_fail_closed_without_following",
       "status": "passed"
     },
@@ -357,10 +361,6 @@
     },
     {
       "name": "test_project.ProjectTests.test_sensitive_path_and_import_are_renamed_consistently",
-      "status": "passed"
-    },
-    {
-      "name": "test_project.ProjectTests.test_size_limit_blocks_preparation",
       "status": "passed"
     },
     {
@@ -554,6 +554,10 @@
     },
     {
       "name": "__main__.HandlerTests.test_health_requires_token",
+      "status": "passed"
+    },
+    {
+      "name": "__main__.HandlerTests.test_imported_long_text_previews_blocked_value_without_permitting_save",
       "status": "passed"
     },
     {

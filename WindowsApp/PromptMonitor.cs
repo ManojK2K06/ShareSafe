@@ -34,8 +34,8 @@ namespace ShareSafe.Windows {
                     if (element == null || element.Current.ProcessId != pid || element.Current.IsPassword || !element.Current.IsEnabled || element.Current.IsOffscreen || (element.Current.ControlType != ControlType.Edit && element.Current.ControlType != ControlType.Document)) { Post(Dismiss); continue; }
                     object pattern; string draft = null;
                     if (element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) draft = ((ValuePattern)pattern).Current.Value;
-                    else if (element.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) draft = ((TextPattern)pattern).DocumentRange.GetText(200001);
-                    if (draft == null || draft.Length < 8 || draft.Length > 200000) { Post(Dismiss); continue; }
+                    else if (element.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) draft = ((TextPattern)pattern).DocumentRange.GetText(-1);
+                    if (draft == null || draft.Length < 8) { Post(Dismiss); continue; }
                     var identity = pid + ":" + string.Join(".", element.GetRuntimeId()) + ":" + profile.Name + ":" + profile.Policy + ":" + draft;
                     if (identity != previous) { previous = identity; stable = DateTime.UtcNow; Post(Dismiss); continue; }
                     if ((DateTime.UtcNow - stable).TotalSeconds < 1 || identity == shown || DateTime.UtcNow < snooze) continue;

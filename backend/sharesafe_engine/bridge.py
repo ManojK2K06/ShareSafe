@@ -6,8 +6,8 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from PIL import Image,ImageOps
-from .core import Policy,GraphIndex,LocalModel,analyze,sanitize,optimize_prompt,MAX_TEXT
-from .files import ingest,export_text,redact_image,boxes_for_findings,MAX_BYTES
+from .core import Policy,GraphIndex,LocalModel,analyze,sanitize,optimize_prompt
+from .files import ingest,export_text,redact_image,boxes_for_findings
 from .workspace import Workspaces
 from .project import export_project
 
@@ -16,7 +16,7 @@ def image_asset(name,data,ocr):
     if image.width*image.height>16_000_000:raise ValueError('Image exceeds 16 million pixels')
     text='';words=[];warnings=['Review the complete image and add any missing rectangles. OCR can miss content.']
     if ocr is not None:
-        if not isinstance(ocr,dict) or not isinstance(ocr.get('text'),str) or len(ocr['text'])>MAX_TEXT:raise ValueError('Invalid native OCR result')
+        if not isinstance(ocr,dict) or not isinstance(ocr.get('text'),str):raise ValueError('Invalid native OCR result')
         text=ocr['text'];raw=ocr.get('words',[])
         if not isinstance(raw,list) or len(raw)>20000:raise ValueError('Invalid OCR word inventory')
         for word in raw:
@@ -124,8 +124,16 @@ def make_handler(state):
             if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply({'error':'JSON required'},415)
             try:
                 length=int(self.headers.get('Content-Length','0'))
-                if not 0<length<17*1024*1024:return self.reply({'error':'Request size exceeded'},413)
-                body=json.loads(self.rfile.read(length))
+                large_input = path in {'/v1/analyze','/v1/browser/review','/v1/preview','/v1/export','/v1/project/prepare'}
+                if length<=0 or (not large_input and length>=17*1024*1024):return self.reply({'error':'Request size exceeded'},413)
+                # Allocate as data arrives, including for authenticated large imports.
+                payload = bytearray()
+                while len(payload) < length:
+                    part = self.rfile.read(min(length-len(payload), 1024*1024))
+                    if not part:raise ValueError('Incomplete request')
+                    payload.extend(part)
+                body=json.loads(payload)
+                del payload
                 if not isinstance(body,dict):raise ValueError('JSON object required')
                 if browser:
                     # Inline prompt cleaning masks credentials. Native review keeps its configurable default block.
@@ -152,7 +160,7 @@ def make_handler(state):
                     policy=Policy.parse(body.get('policy'))
                     if 'file' in body:
                         data=base64.b64decode(body['file'],validate=True)
-                        if not data or len(data)>MAX_BYTES:raise ValueError('File exceeds 12 MiB')
+                        if not data:raise ValueError('Choose a nonempty file')
                         name=body.get('name','input.txt')
                         if not isinstance(name,str):raise ValueError('Invalid file name')
                         asset=image_asset(name,data,body.get('ocr')) if Path(name).suffix.lower() in {'.png','.jpg','.jpeg','.webp'} else ingest(name,data,ocr=False)
@@ -223,7 +231,7 @@ def make_handler(state):
                         located.append(location)
                     evidence=located
                     return self.reply({'evidence':evidence,'abstained':not evidence})
-                clean,report=sanitize(result,body.get('decisions'),body.get('acknowledged') is True)
+                clean,report=sanitize(result,body.get('decisions'),body.get('acknowledged') is True,preview=path=='/v1/preview')
                 if body.get('optimize') is True:clean=optimize_prompt(clean)
                 if path=='/v1/preview':return self.reply({'text':clean,'report':report})
                 if asset['kind']=='image':

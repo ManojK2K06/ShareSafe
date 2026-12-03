@@ -86,7 +86,7 @@ The extension is an assistive workflow, not a universal browser egress firewall.
 
 The monitor runs on its own background STA thread, polling approximately every 600 milliseconds. It reads only an explicitly allowed foreground process; the default allowlist is empty and monitoring defaults off. Browser processes are excluded from UIA monitoring because the browser extension provides origin-scoped coverage.
 
-For an allowed editor, it verifies the focused UIA element belongs to the foreground PID, is enabled and visible, is Edit or Document, and is not marked as a password. It reads `ValuePattern` when available, otherwise `TextPattern`. A draft must be 8–200,000 characters and remain stable for approximately one second. Its process, UIA runtime identity, environment and contents determine the captured draft identity.
+For an allowed editor, it verifies the focused UIA element belongs to the foreground PID, is enabled and visible, is Edit or Document, and is not marked as a password. It reads `ValuePattern` when available, otherwise `TextPattern`. A draft must contain at least 8 characters and remain stable for approximately one second. Its process, UIA runtime identity, environment and contents determine the captured draft identity.
 
 The floating panel appears near the editor without intentionally taking focus. **Review locally** calls the same scoped review API used by the extension. The user inspects the returned read-only text and explicitly chooses Replace or Copy.
 
@@ -140,7 +140,7 @@ Edits invalidate the native review. Sessions live in engine memory for at most 3
 
 ## 9. Documents, OCR and export
 
-Inputs are UTF-8 TXT, MD, CSV, JSON; DOCX; text-bearing PDF; and PNG/JPEG/WEBP. The limits are 12 MiB per input, 200,000 extracted text characters, 100 PDF pages and 16 million image pixels.
+Inputs are UTF-8 TXT, MD, CSV, JSON; DOCX; text-bearing PDF; and PNG/JPEG/WEBP. Document review processes the full extracted text. Available memory, document parser safeguards and the 16-million-pixel image limit apply.
 
 Windows OCR uses Windows.Media.Ocr through a noninteractive PowerShell helper. The app normalizes image orientation before OCR. The helper supplies exact word text, Unicode scalar offsets and pixel rectangles, which the engine validates. OCR depends on installed Windows English language support. Unsupported decoding or OCR failure falls back to manual full-image review; it is not silently treated as a clean image.
 
@@ -166,7 +166,7 @@ flowchart TB
   Registry --> VerifyAfter
 ```
 
-Preparation does not run project code. It inventories at most 5,000 entries, includes at most 512 supported UTF-8 text files, and analyzes at most 12 MiB / two million characters. It excludes credentials/configuration artifacts, private keys, `.env` files, generated directories, binary content, unsupported file types and links/reparse points. Known terms and supported detectable secrets are replaced consistently across contents, paths and the task. Case-colliding and Windows-reserved names are rejected. Python/JSON syntax is checked only if the original parses; other languages require review and actual tests.
+Preparation does not run project code. It inventories the selected folder and scans the full contents of supported UTF-8 files. Prepared files and their replacement mappings are held in memory. It excludes credentials/configuration artifacts, private keys, `.env` files, generated directories, binary content, unsupported file types and links/reparse points. Known terms and supported detectable secrets are replaced consistently across contents, paths and the task. Case-colliding and Windows-reserved names are rejected. Python/JSON syntax is checked only if the original parses; other languages require review and actual tests.
 
 The preview is an in-memory plan. A separate prepared folder is created only after explicit review confirmation. The engine retains original values and allowed substitutes in a private registry used for residual scans; that registry is never mounted into the agent container. Preparation does not alter or delete the original folder.
 
