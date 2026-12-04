@@ -1,8 +1,8 @@
 {
-  "utc": "2026-12-03T14:12:49.456180+00:00",
+  "utc": "2026-12-04T16:49:29.754339+00:00",
   "scope": "Portable engine, in-memory HTTP handlers (NO TCP claim), Windows parent lifecycle, workspace argument and export checks; NO actual Docker claim",
-  "tests_run": 158,
-  "passed": 157,
+  "tests_run": 165,
+  "passed": 164,
   "skipped": 1,
   "failures": 0,
   "errors": 0,
@@ -408,6 +408,14 @@
       "status": "passed"
     },
     {
+      "name": "test_workspace.WorkspaceTests.test_cleanup_failure_blocks_access_until_recovered",
+      "status": "passed"
+    },
+    {
+      "name": "test_workspace.WorkspaceTests.test_cleanup_waits_for_auto_removal",
+      "status": "passed"
+    },
+    {
       "name": "test_workspace.WorkspaceTests.test_command_isolation_flags_and_only_one_mount",
       "status": "passed"
     },
@@ -417,6 +425,10 @@
     },
     {
       "name": "test_workspace.WorkspaceTests.test_deletion_confirms_and_preserves_source",
+      "status": "passed"
+    },
+    {
+      "name": "test_workspace.WorkspaceTests.test_docker_unavailable_never_reports_execution",
       "status": "passed"
     },
     {
@@ -450,6 +462,10 @@
     },
     {
       "name": "test_workspace.WorkspaceTests.test_no_host_shell_fallback",
+      "status": "passed"
+    },
+    {
+      "name": "test_workspace.WorkspaceTests.test_parallel_verification_consistent",
       "status": "passed"
     },
     {
@@ -502,6 +518,14 @@
     },
     {
       "name": "test_workspace.WorkspaceTests.test_swift_and_plist_source_included_and_cleaned",
+      "status": "passed"
+    },
+    {
+      "name": "test_workspace.WorkspaceTests.test_three_active_workspaces_and_retry",
+      "status": "passed"
+    },
+    {
+      "name": "test_workspace.WorkspaceTests.test_timeout_with_unread_stdin",
       "status": "passed"
     },
     {
@@ -598,6 +622,10 @@
     },
     {
       "name": "__main__.HandlerTests.test_retained_requires_ack",
+      "status": "passed"
+    },
+    {
+      "name": "__main__.HandlerTests.test_sandbox_bulk_review_verify_export_and_quarantine",
       "status": "passed"
     },
     {

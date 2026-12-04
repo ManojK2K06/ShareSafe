@@ -236,9 +236,12 @@ namespace ShareSafe.Windows {
         void RequireProject() { if (projectId == null) throw new InvalidOperationException("Prepare and review a project first. Changes invalidate the prepared plan."); }
         void SandboxPage() { BuildSandboxPage(); }
         string WorkspaceId() { if (workspaces.SelectedItem == null) throw new InvalidOperationException("Create or select a sandbox first."); return workspaces.Text; }
-        async Task RefreshWorkspaces() {
+        Task RefreshWorkspaces() { return RefreshWorkspaces(workspaces.SelectedItem as string); }
+        async Task RefreshWorkspaces(string selected) {
             var result = await engine.Request("/v1/workspaces"); workspaces.Items.Clear(); foreach (Dictionary<string, object> workspace in Json.Array(result, "workspaces")) workspaces.Items.Add(Json.Str(workspace, "id"));
-            if (workspaces.Items.Count > 0) workspaces.SelectedIndex = 0; sandboxOutput.Text = ExplainResult(result);
+            if (selected != null && workspaces.Items.Contains(selected)) workspaces.SelectedItem = selected;
+            else if (workspaces.Items.Count > 0) workspaces.SelectedIndex = 0;
+            sandboxOutput.Text = ExplainResult(result);
         }
         void VaultPage() {
             var page = Page("Vault"); var bar = Bar(); bar.Controls.AddRange(new Control[] { ActionButton("Refresh vault", delegate { RefreshVault(); return Task.FromResult(0); }), ActionButton("Save decrypted copy", delegate {

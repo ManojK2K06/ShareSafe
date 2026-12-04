@@ -1,0 +1,14 @@
+{
+  "utc": "2026-12-04T16:50:58.9370762Z",
+  "scope": "Live Linux containers on Windows Docker Desktop through the ShareSafe workspace engine",
+  "test": "tests/docker_isolation.py",
+  "output_limit_runs": 4,
+  "result": {
+    "isolation_checks": "passed",
+    "concurrent_jobs": 12,
+    "workspaces": 3,
+    "output_limit": "passed",
+    "exit_status": "passed",
+    "source_preserved": true
+  }
+}

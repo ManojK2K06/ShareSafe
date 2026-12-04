@@ -28,7 +28,7 @@ Preparation excludes private configuration, links and unsupported files, validat
 
 The private registry contains original values to detect reintroduction. It is stored separately, never included in ZIP exports and never mounted into the agent. Prepared files receive SHA-256 hashes at verification; these hashes describe the checked snapshot rather than promising that later edits are safe.
 
-Every managed job verifies the workspace first. Local-model tool proposals, tool outputs and later file state pass additional checks. Risk, binary content, links and non-regular files quarantine the copy. Verification does not validate all program behavior, detect every secret encoding or make arbitrary source instructions trustworthy.
+Every managed job verifies the workspace first. Concurrent verification requests for the same copy share one scan. Running and exporting take exclusive access to that copy. Local-model tool proposals, tool outputs and later file state pass additional checks. Risk, binary content, links and non-regular files quarantine the copy. Verification does not validate all program behavior, detect every secret encoding or make arbitrary source instructions trustworthy.
 
 ## Container enforcement
 
@@ -38,7 +38,7 @@ The local socket selection ignores saved remote contexts. Runtime pulls are disa
 
 Container commands can modify the prepared copy, including producing bad code or unknown sensitive data. The controller removes containers after completion and reports verification. Docker isolation depends on a trusted daemon/VM/kernel; it does not protect against a host administrator, malicious host software or container-engine vulnerabilities. Individual-file limits and scans do not constitute a strict aggregate filesystem quota while a job is running.
 
-Normal service shutdown attempts to remove tracked containers, and the packaged engine monitors the native parent’s existence. A hard kill, host crash or unavailable Docker daemon can interrupt cleanup; inspect Docker Desktop for leftover `sharesafe-*` containers after such failures. No claim of crash-proof cleanup is made.
+Each agent tool action uses a fresh container. Edits persist in the reviewed copy between actions. Before starting a container, ShareSafe records its generated name in the private registry. A subsequent scan, export, run or deletion requires Docker to confirm that container's removal. If cleanup is interrupted, restore Docker and choose **Verify copy** to retry. Normal service shutdown also attempts to remove tracked containers.
 
 ## Practical failure behavior
 

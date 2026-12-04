@@ -3,7 +3,9 @@ import Foundation
 enum ReadableReport {
     static func sandbox(_ result:JSON) -> String {
         if let output=result["output"] as? String {
-            return "TASK OUTPUT\n\n"+output+"\n\n"+verification(result)
+            let code = result["exit_code"] as? Int ?? -1
+            let status = result["execution"] as? String == "unconfirmed" ? "TASK EXECUTION UNCONFIRMED" : (code == 0 ? "TASK COMPLETED" : "TASK FAILED")
+            return "\(status) (exit \(code))\n\n"+output+"\n\n"+verification(result)
         }
         if let passed=result["passed"] as? Bool {
             return passed ? "COPY VERIFIED\n\nNo supplied private terms or supported risks were found. Read the whole copy before sharing it.\n\n\((result["files"] as? [Any] ?? []).count) file(s) checked." : "REVIEW NEEDED\n\nThis copy did not pass verification. Execution and export stay paused. Open technical details for the full report."

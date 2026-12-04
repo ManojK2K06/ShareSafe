@@ -1,4 +1,5 @@
-import io,json,os,subprocess,sys,tempfile,unittest,zipfile
+import io,json,os,subprocess,sys,tempfile,threading,unittest,zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 from sharesafe_engine.workspace import Workspaces,bounded_process,suspicious,SAFE_ENV
@@ -95,20 +96,83 @@ class WorkspaceTests(unittest.TestCase):
         self.assertLess(len(data),25000);self.assertIn(b'Output limit',data)
     def test_bounded_timeout(self):
         code,_=bounded_process([sys.executable,'-c','import time;time.sleep(10)'],0.15,env=dict(os.environ));self.assertEqual(code,124)
+    def test_timeout_with_unread_stdin(self):
+        code,output=bounded_process([sys.executable,'-c','import time;time.sleep(3)'],0.2,
+                                    env=dict(os.environ),input=b'x'*500000)
+        self.assertEqual(code,124)
+        self.assertIn(b'time limit',output)
+
+    def test_parallel_verification_consistent(self):
+        wid=self.create()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            reports=list(pool.map(self.manager.verify,[wid]*64))
+        self.assertTrue(all(report['passed'] and report==reports[0] for report in reports))
+        self.assertEqual(reports[0]['hashes'],self.manager.record(wid)[0]['hashes'])
+        self.assertFalse(self.manager.running)
+
+    def test_three_active_workspaces_and_retry(self):
+        ids=[self.create() for _ in range(4)]
+        ready=threading.Barrier(4)
+        finish=threading.Event()
+        def hold(wid):
+            self.manager.acquire(wid)
+            try:
+                ready.wait(10)
+                finish.wait(10)
+            finally:self.manager.release(wid)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            jobs=[pool.submit(hold,wid) for wid in ids[:3]]
+            try:
+                ready.wait(10)
+                for wid in ids:
+                    with self.assertRaises(ValueError):self.manager.verify(wid)
+            finally:finish.set()
+            for job in jobs:job.result()
+        self.assertTrue(self.manager.verify(ids[3])['passed'])
+
+    def test_cleanup_failure_blocks_access_until_recovered(self):
+        wid=self.create()
+        denied=subprocess.CompletedProcess([],1,b'',b'Daemon unavailable')
+        with patch.object(self.manager,'require_docker'), patch('sharesafe_engine.workspace.bounded_process',return_value=(0,b'')), patch('sharesafe_engine.workspace.subprocess.run',return_value=denied):
+            with self.assertRaisesRegex(ValueError,'cleanup is pending'):self.manager.run(wid,['python','--version'])
+            restarted=Workspaces(self.manager.root.parent,docker=self.manager.docker)
+            for action in (lambda:restarted.verify(wid),lambda:restarted.export(wid,True),lambda:restarted.remove(wid,True)):
+                with self.assertRaisesRegex(ValueError,'cleanup is pending'):action()
+        missing=subprocess.CompletedProcess([],1,b'',b'Error: No such container')
+        with patch('sharesafe_engine.workspace.subprocess.run',return_value=missing):
+            self.assertTrue(restarted.verify(wid)['passed'])
+        self.assertNotIn('pending_container',restarted.record(wid)[0])
+
+    def test_docker_unavailable_never_reports_execution(self):
+        wid=self.create()
+        with patch('sharesafe_engine.workspace.subprocess.run',return_value=subprocess.CompletedProcess([],1,b'',b'Access is denied.')), patch('sharesafe_engine.workspace.bounded_process') as command:
+            with self.assertRaisesRegex(ValueError,'permission'):self.manager.run(wid,['python','--version'])
+            command.assert_not_called()
+
+    def test_cleanup_waits_for_auto_removal(self):
+        wid=self.create()
+        busy=subprocess.CompletedProcess([],1,b'',b'removal is already in progress')
+        present=subprocess.CompletedProcess([],0,b'container-id',b'')
+        absent=subprocess.CompletedProcess([],0,b'',b'')
+        with patch('sharesafe_engine.workspace.subprocess.run',side_effect=[busy,present,busy,absent]) as cli, patch('sharesafe_engine.workspace.bounded_process',return_value=(1,b'output capped')):
+            self.assertEqual(self.manager._execute(wid,['python','--version'],10)[0],1)
+            self.assertEqual(cli.call_count,4)
+            self.assertNotIn('pending_container',self.manager.record(wid)[0])
     def test_agent_rejects_absolute_tool_path(self):
         wid=self.create()
-        with patch('sharesafe_engine.workspace.subprocess.run',return_value=subprocess.CompletedProcess([],0,b'container',b'')) as docker, patch('sharesafe_engine.workspace.LocalModel.complete',return_value={'tool':'read','path':'/Users/private.txt'}), patch('sharesafe_engine.workspace.bounded_process') as tool:
+        with patch.object(self.manager,'require_docker'), patch('sharesafe_engine.workspace.LocalModel.complete',return_value={'tool':'read','path':'/Users/private.txt'}), patch('sharesafe_engine.workspace.bounded_process') as tool:
             with self.assertRaises(ValueError):self.manager.local_agent(wid)
-            tool.assert_not_called();self.assertFalse(self.manager.running);self.assertIn('rm',docker.call_args.args[0])
+            tool.assert_not_called();self.assertFalse(self.manager.running)
     def test_agent_rejects_sensitive_write_before_tool(self):
         wid=self.create()
-        with patch('sharesafe_engine.workspace.subprocess.run',return_value=subprocess.CompletedProcess([],0,b'container',b'')), patch('sharesafe_engine.workspace.LocalModel.complete',return_value={'tool':'write','path':'new.py','text':'API_KEY="new-private-secret-123"'}), patch('sharesafe_engine.workspace.bounded_process') as tool:
+        with patch.object(self.manager,'require_docker'), patch('sharesafe_engine.workspace.LocalModel.complete',return_value={'tool':'write','path':'new.py','text':'API_KEY="new-private-secret-123"'}), patch('sharesafe_engine.workspace.bounded_process') as tool:
             with self.assertRaises(ValueError):self.manager.local_agent(wid)
             tool.assert_not_called();self.assertFalse((self.manager.root/wid/'new.py').exists())
     def test_agent_withholds_sensitive_tool_output_from_model(self):
         wid=self.create()
-        with patch('sharesafe_engine.workspace.subprocess.run',return_value=subprocess.CompletedProcess([],0,b'container',b'')), patch('sharesafe_engine.workspace.LocalModel.complete',side_effect=[{'tool':'read','path':'main.py'},{'tool':'finish','summary':'Review complete.'}]) as model, patch('sharesafe_engine.workspace.bounded_process',return_value=(0,b'fixture-secret-9328')) as tool:
-            result=self.manager.local_agent(wid);self.assertTrue(result['completed']);self.assertNotIn('fixture-secret-9328',model.call_args.args[1]);self.assertIn('withheld',model.call_args.args[1]);self.assertIn('exec',tool.call_args.args[0]);self.assertIn('/usr/local/lib/sharesafe/workspace_tool.py',tool.call_args.args[0])
+        with patch.object(self.manager,'require_docker'), patch('sharesafe_engine.workspace.subprocess.run',return_value=subprocess.CompletedProcess([],0,b'',b'')) as docker, patch('sharesafe_engine.workspace.LocalModel.complete',side_effect=[{'tool':'read','path':'main.py'},{'tool':'finish','summary':'Review complete.'}]) as model, patch('sharesafe_engine.workspace.bounded_process',return_value=(0,b'fixture-secret-9328')) as tool:
+            result=self.manager.local_agent(wid);self.assertTrue(result['completed']);self.assertNotIn('fixture-secret-9328',model.call_args.args[1]);self.assertIn('withheld',model.call_args.args[1]);self.assertIn('run',tool.call_args.args[0]);self.assertIn('/usr/local/lib/sharesafe/workspace_tool.py',tool.call_args.args[0])
+            self.assertIn('rm',docker.call_args.args[0])
     def test_shutdown_cleans_tracked_containers_and_rejects_jobs(self):
         self.manager.containers['workspace']='sharesafe-test'
         with patch('sharesafe_engine.workspace.subprocess.run') as docker:

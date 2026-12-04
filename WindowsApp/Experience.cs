@@ -163,7 +163,11 @@ namespace ShareSafe.Windows {
         }
         string ExplainResult(Dictionary<string, object> result) {
             lastDetails = result;
-            if (result.ContainsKey("output")) return "TASK OUTPUT\r\n\r\n" + Json.Str(result, "output") + "\r\n\r\n" + Verification(result);
+            if (result.ContainsKey("output")) {
+                string code = Json.Str(result, "exit_code");
+                string status = Json.Str(result, "execution") == "unconfirmed" ? "TASK EXECUTION UNCONFIRMED" : code == "0" ? "TASK COMPLETED" : "TASK FAILED";
+                return status + " (exit " + code + ")\r\n\r\n" + Json.Str(result, "output") + "\r\n\r\n" + Verification(result);
+            }
             if (result.ContainsKey("passed")) return Convert.ToBoolean(result["passed"]) ? "COPY VERIFIED\r\n\r\nNo supplied private terms or supported risks were found. Review the copy before sharing it.\r\n\r\n" + Json.Array(result, "files").Length + " file(s) checked." : "REVIEW NEEDED\r\n\r\nThis copy did not pass verification. Execution and export stay paused. Open technical details for the verification report.";
             if (result.ContainsKey("workspaces")) return Json.Array(result, "workspaces").Length == 0 ? "NO SANDBOXES YET\r\n\r\nStart in Prepare a project. Choose your folder, review the safe copy, then create a sandbox." : "YOUR SANDBOXES\r\n\r\nChoose a prepared copy above. Verify it, then choose a task to run. Read the result before exporting.";
             if (result.ContainsKey("docker")) { var docker = (Dictionary<string, object>)result["docker"]; return "LOCAL TOOLS\r\n\r\nSandbox: " + Json.Str(docker, "message") + "\r\nLocal AI: " + Json.Str(result, "model_status"); }
@@ -206,7 +210,14 @@ namespace ShareSafe.Windows {
             var top = Split(input, Appearance.Section("Inspect the prepared files", "Choose each file and review its contents.", filePanel)); top.SplitterDistance = 380;
             var content = Split(top, Appearance.Section("What changed?", "Review the prepared task and everything left out of this copy.", projectReport), Orientation.Horizontal); content.SplitterDistance = 310;
             var footer = Bar(116); footer.Dock = DockStyle.Bottom; projectReviewed.Text = "I reviewed all prepared files, the task and the exclusions"; footer.Controls.Add(projectReviewed); footer.SetFlowBreak(projectReviewed, true);
-            footer.Controls.AddRange(new Control[] { ActionButton("Create sandbox", async delegate { RequireProject(); var result = await engine.Request("/v1/workspace/create", new { project_id = projectId, reviewed = projectReviewed.Checked }); sandboxOutput.Text = ExplainResult(result); InvalidateProject(); await RefreshWorkspaces(); tabs.SelectedIndex = 3; }), ActionButton("Export reviewed ZIP", async delegate { RequireProject(); var result = await engine.Request("/v1/project/export", new { project_id = projectId, reviewed = projectReviewed.Checked }); SaveFile(Convert.FromBase64String(Json.Str(result, "data")), Json.Str(result, "name")); }), ActionButton("Preparation details", delegate { lastDetails = plan; ShowTechnicalDetails(); return Task.FromResult(0); }) });
+            footer.Controls.AddRange(new Control[] { ActionButton("Create sandbox", async delegate {
+                RequireProject();
+                var result = await engine.Request("/v1/workspace/create", new { project_id = projectId, reviewed = projectReviewed.Checked });
+                InvalidateProject();
+                await RefreshWorkspaces(Json.Str(result, "workspace_id"));
+                sandboxOutput.Text = ExplainResult((Dictionary<string, object>)result["report"]);
+                tabs.SelectedIndex = 3;
+            }), ActionButton("Export reviewed ZIP", async delegate { RequireProject(); var result = await engine.Request("/v1/project/export", new { project_id = projectId, reviewed = projectReviewed.Checked }); SaveFile(Convert.FromBase64String(Json.Str(result, "data")), Json.Str(result, "name")); }), ActionButton("Preparation details", delegate { lastDetails = plan; ShowTechnicalDetails(); return Task.FromResult(0); }) });
             page.Controls.Add(content); page.Controls.Add(footer); page.Controls.Add(Note("1  Choose the original     /     2  Inspect a separate safe copy     /     3  Create a sandbox\r\nYour original stays in place. Add private code names under Environments → Replacements.", 64)); page.Controls.Add(actions);
         }
         sealed class VaultItem { public string Path; public override string ToString() { return "Reviewed copy · " + System.IO.File.GetCreationTime(Path).ToString("dd MMM yyyy, HH:mm"); } }

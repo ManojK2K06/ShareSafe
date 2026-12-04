@@ -23,6 +23,15 @@ Install/start Docker Desktop with its supported WSL 2 or Hyper-V Linux backend. 
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-sandbox.ps1
 ```
 
+To check container isolation, double-click `Test-ShareSafe-Sandbox.cmd` in the project folder. It builds the image if missing and saves each run in `tests/tmp/sandbox-live-*.log`. With the image already built, the same test can be run directly in a Windows session that has access to Docker Desktop.
+
+```powershell
+$env:SHARESAFE_DOCKER_TEST = '1'
+.\.venv\Scripts\python.exe .\tests\docker_isolation.py
+```
+
+The test uses temporary projects and the installed image. It checks the container's effective user, capabilities, root filesystem and network interfaces, then runs twelve jobs across three copies, checks their exports and exercises the command output limit. It returns a failure if the Docker engine or image is unavailable.
+
 For local model review and the coding agent, install Ollama and pull the model configured in the active environment, for example:
 
 ```powershell

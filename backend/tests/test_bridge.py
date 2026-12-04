@@ -1,4 +1,5 @@
 import base64,io,json,tempfile,threading,unittest
+import zipfile
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -23,6 +24,39 @@ class BridgeTests(unittest.TestCase):
     def analyze(self,text='Contact alice@example.org',policy=None):
         status,r,_=self.request('/v1/analyze',{'text':text,'policy':policy or {}});self.assertEqual(status,200);return r
     def test_health_requires_token(self):self.assertEqual(self.request('/v1/health',token='')[0],403)
+    def test_sandbox_bulk_review_verify_export_and_quarantine(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source=Path(folder)
+            for i in range(320):
+                (source/f'notes-{i}.txt').write_text('Public project notes.\n'*32)
+            original=b'API_KEY="fixture-secret-9328"\n'
+            (source/'settings.py').write_bytes(original)
+            (source/'.env').write_text('private fixture')
+            status,plan,_=self.request('/v1/project/prepare',{'source':folder})
+            self.assertEqual(status,200,plan.get('error'))
+            self.assertEqual(len(plan['files']),321)
+            status,copy,_=self.request('/v1/workspace/create',{'project_id':plan['project_id'],'reviewed':True})
+            self.assertEqual(status,200,copy.get('error'))
+            body={'workspace_id':copy['workspace_id']}
+            try:
+                status,report,_=self.request('/v1/workspace/verify',body)
+                self.assertEqual(status,200)
+                self.assertTrue(report['passed'])
+                self.assertEqual(len(report['hashes']),323)
+                status,result,_=self.request('/v1/workspace/export',dict(body,reviewed=True))
+                self.assertEqual(status,200,result.get('error'))
+                with zipfile.ZipFile(io.BytesIO(base64.b64decode(result['data']))) as archive:
+                    self.assertEqual(len(archive.namelist()),323)
+                    self.assertNotIn(original,archive.read('agent-workspace/settings.py'))
+                    self.assertNotIn('agent-workspace/.env',archive.namelist())
+                (self.state.workspaces.root/body['workspace_id']/'new.txt').write_text('fixture-secret-9328')
+                self.assertFalse(self.request('/v1/workspace/verify',body)[1]['passed'])
+                self.assertEqual(self.request('/v1/workspace/export',dict(body,reviewed=True))[0],400)
+                self.assertEqual(self.request('/v1/workspace/run',dict(body,argv=['python','--version']))[0],400)
+            finally:
+                self.assertEqual(self.request('/v1/workspace/delete',dict(body,confirmed=True))[0],200)
+            self.assertEqual((source/'settings.py').read_bytes(),original)
+            self.assertEqual(len(list(source.iterdir())),322)
     def test_token_scopes(self):
         self.assertEqual(self.request('/v1/health',token='b'*64)[0],403)
         self.assertEqual(self.request('/v1/browser/status',token='b'*64)[0],200)
